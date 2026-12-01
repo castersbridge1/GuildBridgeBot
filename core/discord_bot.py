@@ -484,20 +484,22 @@ class DiscordBridgeBot(commands.Bot):
                 if ":" not in message:
                     message = message.replace("Guild >", "")
                     # Member join/leave game notification
+
+                    # Member join/leave game notification
                     if "[VIP]" in message or "[VIP+]" in message or "[MVP]" in message or "[MVP+]" in message or "[MVP++]" in message:
                         memberusername = message.split()[1]
                     else:
                         memberusername = message.split()[0]
                     if self.mineflayer_bot and self.mineflayer_bot.bot.username in memberusername:
                         return
-                    if " joined." in message:
-                        embed = Embed(timestamp=discord.utils.utcnow(), colour=0x56F98A)
-                        embed.set_author(name=message, icon_url="https://www.mc-heads.net/avatar/" + memberusername)
-                    else:
-                        embed = Embed(timestamp=discord.utils.utcnow(), colour=0xFF6347)
-                        embed.set_author(name=message, icon_url="https://www.mc-heads.net/avatar/" + memberusername)
+
                     await self.send_debug_message("Sending player connection message")
-                    await self.send_message(embed=embed)
+                    channel = self.get_channel(DiscordConfig.channel)
+                    if channel is not None:
+                        await channel.send(
+                            content=f"**{discord.utils.escape_markdown(message.strip())}**",
+                            allowed_mentions=discord.AllowedMentions.none()
+                        )
                 else:
                     username, message = regex.match(message).groups()
                     if self.mineflayer_bot and self.mineflayer_bot.bot.username in username:
