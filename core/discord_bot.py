@@ -77,6 +77,7 @@ class DiscordBridgeBot(commands.Bot):
         self.add_check(self.ready_check)
         self.chat_cooldown = DiscordConfig.chatCooldown
         self.last_chat = 0
+        self.last_bridge_sender = {}
 
     async def ready_check(self, ctx):
         return self.is_ready() and self.mineflayer_bot.is_ready()
