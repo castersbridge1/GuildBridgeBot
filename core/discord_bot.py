@@ -125,6 +125,62 @@ class DiscordBridgeBot(commands.Bot):
             except Exception as e:
                 print(f"{Color.CYAN}Discord{Color.RESET} > Failed to send debug message: {e}")
 
+    async def check_bridge_updates(self):
+        last_notified = None
+        user_id = os.getenv("BRIDGE_UPDATE_NOTIFY_USER")
+        current_sha = os.getenv("GIT_SHA", "unknown")
+
+        if not user_id or current_sha in ("", "unknown"):
+            print("[Update Checker] Missing configuration.")
+            return
+
+        repo = "SkyKings-Network/GuildBridgeBot"
+        api = f"https://api.github.com/repos/{repo}"
+
+        while not self.is_closed():
+            try:
+                async with aiohttp.ClientSession(
+                    timeout=aiohttp.ClientTimeout(total=20)
+                ) as session:
+                    async with session.get(
+                        f"{api}/commits/main"
+                    ) as response:
+                        response.raise_for_status()
+                        latest = await response.json()
+
+                    latest_sha = latest["sha"]
+
+                    async with session.get(
+                        f"{api}/compare/{current_sha}...{latest_sha}"
+                    ) as response:
+                        response.raise_for_status()
+                        comparison = await response.json()
+
+                new_commits = comparison["ahead_by"]
+
+                if new_commits > 0 and latest_sha != last_notified:
+                    user = await self.fetch_user(int(user_id))
+
+                    await user.send(
+                        "**🐟 Bridge Update Available!**\n\n"
+                        f"**New upstream commits:** {new_commits}\n"
+                        f"**Installed version:** `{current_sha[:7]}`\n"
+                        f"**Latest version:** `{latest_sha[:7]}`\n\n"
+                        "**View official changes:**\n"
+                        f"https://github.com/{repo}/compare/"
+                        f"{current_sha}...{latest_sha}",
+                        allowed_mentions=discord.AllowedMentions.none()
+                    )
+
+                    last_notified = latest_sha
+                    print("[Update Checker] Update DM sent.")
+
+            except Exception as e:
+                print(f"[Update Checker] Error: {e}")
+
+            await asyncio.sleep(86400)
+
+
     async def on_ready(self):
         print(f"{Color.CYAN}Discord{Color.RESET} > Bot Running as {self.user}")
         channel = self.get_channel(DiscordConfig.channel)
