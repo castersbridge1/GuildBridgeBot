@@ -258,6 +258,55 @@ class DiscordBridgeBot(commands.Bot):
                     return
                 await self.send_minecraft_user_message(username, message, officer=officer)
 
+    async def on_command_completion(self, ctx):
+        if ctx.channel.id not in (
+            DiscordConfig.channel,
+            DiscordConfig.officerChannel
+        ):
+            return
+
+        try:
+            channel_id = int(
+                os.getenv("BRIDGE_COMMAND_LOG_CHANNEL", "0")
+            )
+            channel = self.get_channel(channel_id)
+
+            if channel is None:
+                return
+
+            embed = discord.Embed(
+                title="Guild Command Executed",
+                colour=0x1ABC9C,
+                timestamp=discord.utils.utcnow()
+            )
+
+            embed.add_field(
+                name="Executed by",
+                value=ctx.author.mention,
+                inline=False
+            )
+
+            embed.add_field(
+                name="Command",
+                value=discord.utils.escape_markdown(
+                    ctx.message.content
+                )[:1024],
+                inline=False
+            )
+
+            embed.set_thumbnail(
+                url=ctx.author.display_avatar.url
+            )
+
+            await channel.send(
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+
+        except Exception as e:
+            print(f"[Command Logger] Error: {e}")
+
+
     async def on_command(self, ctx):
         print(f"{Color.CYAN}Discord{Color.RESET} > Command {ctx.command} has been invoked by {ctx.author}")
 
