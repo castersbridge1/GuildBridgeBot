@@ -188,10 +188,12 @@ class DiscordBridgeBot(commands.Bot):
             print(
                 f"{Color.CYAN}Discord{Color.RESET} > Channel {DiscordConfig.channel} not found! Please set the correct channel ID!"
                 )
+
             return await self.close()
-               self.init_webhooks()
+        self.init_webhooks()
         if not getattr(self, "_update_task", None) or self._update_task.done():
             self._update_task = asyncio.create_task(self.check_bridge_updates())
+  
         if self.mineflayer_bot is None:
             print(f"{Color.CYAN}Discord{Color.RESET} > Starting the Minecraft bot...")
             try:
