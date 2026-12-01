@@ -633,6 +633,8 @@ class DiscordBridgeBot(commands.Bot):
                         username = username.split(" ")[0]
                     username = username.strip()
 
+                    self.last_bridge_sender.pop("gc", None)
+
                     self.dispatch("hypixel_guild_message", username, message)
                     await self.send_user_message(username, message)
 
