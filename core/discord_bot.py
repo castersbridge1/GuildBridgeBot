@@ -50,11 +50,7 @@ async def get_latest_commit_sha() -> str:
         return "unknown"
     
 async def is_outdated() -> bool:
-    current_sha = os.getenv("GIT_SHA", "unknown")
-    latest_sha = await get_latest_commit_sha()
-    if current_sha == "unknown" or latest_sha == "unknown":
-        return False
-    return current_sha != latest_sha
+    return False
 
 
 class DiscordBridgeBot(commands.Bot):
