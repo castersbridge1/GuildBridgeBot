@@ -220,9 +220,14 @@ class DiscordBridgeBot(commands.Bot):
             print(prefix, "To disable this warning, set 'ignoreCrosschatWarning' under 'discord' in your config file.")
 
     async def on_message(self, message: discord.Message):
+
         if message.author == self.user:
             return
         if not message.author.bot:
+            # Discord-only messages
+            if message.content.lstrip().startswith("--"):
+                return
+
             if str(message.content).startswith(DiscordConfig.prefix) and message.channel.id in (DiscordConfig.channel,
                                                                                                 DiscordConfig.officerChannel):
                 await self.process_commands(message)
