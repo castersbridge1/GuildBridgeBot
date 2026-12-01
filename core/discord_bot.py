@@ -559,10 +559,22 @@ class DiscordBridgeBot(commands.Bot):
                             pass
                 if reply_to:
                     username += f" replied to {reply_to}"
-        if officer:
-            content = f"/oc {username}: {content}"
+
+        chat_type = "oc" if officer else "gc"
+        sender_id = message.author.id
+        now = datetime.datetime.now().timestamp()
+
+        last_sender, last_time = self.last_bridge_sender.get(
+            chat_type, (None, 0)
+        )
+
+        if sender_id == last_sender and now - last_time <= 30:
+            content = f"/{chat_type} -> {content}"
         else:
-            content = f"/gc {username}: {content}"
+            content = f"/{chat_type} {username}: {content}"
+
+        self.last_bridge_sender[chat_type] = (sender_id, now)
+
         content = content.encode("utf-8").decode("unicode-escape")
         content = content.encode("ascii", "ignore").decode("ascii")
         if len(content) > 256:
