@@ -739,13 +739,12 @@ class DiscordBridgeBot(commands.Bot):
 
             # Someone was promoted/demoted
             elif " was promoted from " in message:
+                from_rank, to_rank = re.search(r" was promoted from (.+) to (.+)", message.strip()).groups()
                 message = message.split()
                 if "[VIP]" in message or "[VIP+]" in message or "[MVP]" in message or "[MVP+]" in message or "[MVP++]" in message:
                     playername = message[1]
                 else:
                     playername = message[0]
-                from_rank = message[-3]
-                to_rank = message[-1]
                 embed = Embed(timestamp=discord.utils.utcnow(), colour=0x1ABC9C)
                 embed.set_author(
                     name=f"{playername} has been promoted from {from_rank} to {to_rank}!",
@@ -755,13 +754,12 @@ class DiscordBridgeBot(commands.Bot):
                 await self.send_debug_message("Sending member promoted message")
                 await self.send_message(embed=embed)
             elif " was demoted from " in message:
+                from_rank, to_rank = re.search(r" was demoted from (.+) to (.+)", message.strip()).groups()
                 message = message.split()
                 if "[VIP]" in message or "[VIP+]" in message or "[MVP]" in message or "[MVP+]" in message or "[MVP++]" in message:
                     playername = message[1]
                 else:
                     playername = message[0]
-                from_rank = message[-3]
-                to_rank = message[-1]
                 embed = Embed(timestamp=discord.utils.utcnow(), colour=0x1ABC9C)
                 embed.set_author(
                     name=f"{playername} has been demoted from {from_rank} to {to_rank}!",
