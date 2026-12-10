@@ -283,7 +283,8 @@ class MuteSync(commands.Cog):
         if member.id is None:
             return
         # is the user in our guild?
-        if member.guild.id != MuteSyncConfig.guild_id:
+        channel = self.bot.get_channel(DiscordConfig.channel)
+        if channel is None or member.guild.id != channel.guild.id:
             return
         # find the mute
         for (discord_id, uuid), expiry in dict(self.mutes).items():
