@@ -1,0 +1,45 @@
+name: PR build
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image (not published)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: bridge-bot:pr
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check that the bot's modules import inside the image
+        run: |
+          docker run --rm \
+            -e BRIDGE_USE_ENV_CONFIG=true \
+            -e BRIDGE_ACCOUNT_EMAIL=ci@example.com \
+            -e BRIDGE_DISCORD_TOKEN=ci \
+            -e BRIDGE_DISCORD_CHANNEL=1 \
+            bridge-bot:pr \
+            python3 -c "import core.discord_bot, discord_extensions.admin, discord_extensions.bridge, discord_extensions.generic, extensions.game_commands"
