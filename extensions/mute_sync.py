@@ -1,7 +1,8 @@
 """
 Mute syncing extension
 
-Uses the SkyKings and Hypixel APIs.
+Uses the Hypixel API. Discord members are matched by the Discord username
+they linked to their Hypixel profile.
 """
 import asyncio
 import datetime
@@ -14,13 +15,12 @@ from core.colors import Color
 import aiohttp
 from discord.ext import commands
 from discord.ext import tasks
-from core.config import DiscordConfig, ExtensionConfig, ConfigKey, HypixelAPIConfig, SkyKingsConfig
+from core.config import DiscordConfig, ExtensionConfig, ConfigKey, HypixelAPIConfig
 
 
 class MuteSyncConfig(ExtensionConfig, base_key="mute_sync"):
     mute_role: int = ConfigKey(int)
     hypixel_api_key: str | None = ConfigKey(str, default=None)
-    skykings_api_key: str | None = ConfigKey(str, default=None)
 
 
 class MuteSync(commands.Cog):
@@ -28,13 +28,11 @@ class MuteSync(commands.Cog):
         self.bot = bot
         self.mutes = {}  # (discord id, uuid): datetime
         self.guild_members: set[str] = set()
+        self.linked: dict[int, str] = {}  # discord id: uuid
         self._sess: aiohttp.ClientSession | None = None
         self.mute_task: tuple[asyncio.Task, datetime] | None = None
         self._syncing = False
         self.sync_task.start()
-        if MuteSyncConfig.skykings_api_key and not SkyKingsConfig.api_key:
-            self.bot.startup_messages.append("[WARNING] Mute Sync: The MUTE_SYNC_SKYKINGS_API_KEY setting is deprecated and may be removed soon. Use SKYKINGS_API_KEY instead.")
-            print(f"{Color.MAGENTA}Mute Sync{Color.RESET} > {Color.YELLOW}[WARNING]{Color.RESET} MUTE_SYNC_SKYKINGS_API_KEY is deprecated, use SKYKINGS_API_KEY instead.")
         if MuteSyncConfig.hypixel_api_key and not HypixelAPIConfig.key:
             self.bot.startup_messages.append("[WARNING] Mute Sync: The MUTE_SYNC_HYPIXEL_API_KEY setting is deprecated and may be removed soon. Use HYPIXEL_API_KEY instead.")
             print(f"{Color.MAGENTA}Mute Sync{Color.RESET} > {Color.YELLOW}[WARNING]{Color.RESET} MUTE_SYNC_HYPIXEL_API_KEY is deprecated, use HYPIXEL_API_KEY instead.")
@@ -48,16 +46,6 @@ class MuteSync(commands.Cog):
     @property
     def hypixel_api_url(self):
         return HypixelAPIConfig.url
-
-    @property
-    def skykings_api_key(self):
-        if SkyKingsConfig.api_key:
-            return SkyKingsConfig.api_key
-        return MuteSyncConfig.skykings_api_key
-
-    @property
-    def skykings_api_url(self):
-        return SkyKingsConfig.api_url
 
     async def cog_unload(self) -> None:
         if self._sess is not None:
@@ -86,32 +74,30 @@ class MuteSync(commands.Cog):
         return None
 
     async def get_discord_user(self, uuid):
+        """Returns the ID of the Discord member the player linked on Hypixel, if any."""
         session = await self.get_session()
-        async with session.get(
-                f"{self.skykings_api_url}/user/info?uuid={uuid}",
-                headers={"Authorization": self.skykings_api_key},
-        ) as resp:
-            if resp.status == 404:
-                return None
-            if resp.status != 200:
-                resp.raise_for_status()
-            data = await resp.json()
-            return int(data["data"]["userid"])
-        return None
-
-    async def get_minecraft_uuid(self, userid):
-        session = await self.get_session()
-        async with session.get(
-                f"{self.skykings_api_url}/user/info?userid={userid}",
-                headers={"Authorization": self.skykings_api_key},
-        ) as resp:
-            if resp.status == 404:
-                return None
-            if resp.status != 200:
-                resp.raise_for_status()
-            data = await resp.json()
-            return data["data"]["uuid"]
-        return None
+        while True:
+            async with session.get(
+                    f"{self.hypixel_api_url}/player?uuid={uuid}",
+                    headers={"API-Key": self.hypixel_api_key},
+            ) as resp:
+                if resp.status != 429:
+                    resp.raise_for_status()
+                    data = await resp.json()
+                    break
+                delay = int(resp.headers.get("RateLimit-Reset", 60))
+            await asyncio.sleep(delay + 1)
+        player = data.get("player") or {}
+        username = ((player.get("socialMedia") or {}).get("links") or {}).get("DISCORD")
+        if not username:
+            return None
+        username = username.strip().lower().removesuffix("#0")
+        guild = self.bot.get_channel(DiscordConfig.channel).guild
+        member = discord.utils.find(lambda m: str(m).lower() == username, guild.members)
+        if member is None:
+            return None
+        self.linked[member.id] = uuid
+        return member.id
 
     async def get_guild_mutes(self):
         # wait for this to be populated
@@ -134,6 +120,8 @@ class MuteSync(commands.Cog):
             for member in guild["members"]:
                 uuid = member["uuid"]
                 discord_id = await self.get_discord_user(uuid)
+                if discord_id is None:
+                    continue
                 # datetime 0 will always be in the past
                 exp = datetime.datetime.fromtimestamp(member.get("mutedTill", 0) / 1000)
                 if exp > datetime.datetime.now():
@@ -182,13 +170,12 @@ class MuteSync(commands.Cog):
     async def process_new_unmute(self, player: str):
         uuid = await self.get_uuid(player)
         # remove mute from self.mutes
-        val = [(discord_id, uuid, self.mutes.pop((discord_id, uuid))) for discord_id, _uuid in dict(self.mutes) if
-               _uuid == uuid][0]
-        discord_id, uuid, exp = val
+        keys = [key for key in self.mutes if key[1] == uuid]
+        for key in keys:
+            self.mutes.pop(key)
+        discord_id = keys[0][0] if keys else await self.get_discord_user(uuid)
         if discord_id is None:
-            discord_id = await self.get_discord_user(uuid)
-            if discord_id is None:
-                return
+            return
         guild = self.bot.get_channel(DiscordConfig.channel).guild
         member = guild.get_member(discord_id)
         if member is None:
@@ -312,13 +299,9 @@ class MuteSync(commands.Cog):
         if not valid:
             if MuteSyncConfig.mute_role in [role.id for role in after.roles]:
                 role = after.guild.get_role(MuteSyncConfig.mute_role)
-                uuid = await self.get_minecraft_uuid(after.id)
-                if uuid is None:
-                    # not even verified, shouldn't have role
-                    await after.remove_roles(role, reason="UPDATE: User has no active guild mute")
-                    return
-                if uuid not in self.guild_members:
-                    # not in our guild
+                uuid = self.linked.get(after.id)
+                if uuid is None or uuid not in self.guild_members:
+                    # not linked or not in our guild, leave the role alone
                     return
                 await after.remove_roles(role, reason="UPDATE: User has no active guild mute")
 

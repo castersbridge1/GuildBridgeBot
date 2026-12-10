@@ -1,6 +1,6 @@
 services:
   bridge-bot:
-    image: "ghcr.io/skykings-network/bridge-bot:latest"
+    image: "ghcr.io/castersbridge1/bridge-bot:latest"
     restart: unless-stopped
     container_name: bridge-bot  # optional: set a custom container name
     volumes:
@@ -12,7 +12,7 @@ services:
       - BRIDGE_DISCORD_CHANNEL=
 #  you can add additional bridge bots by duplicating the above, like so:
 #  bridge-bot-2:
-#    image: "ghcr.io/skykings-network/bridge-bot:latest"
+#    image: "ghcr.io/castersbridge1/bridge-bot:latest"
 #    restart: unless-stopped
 #    container_name: bridge-bot-2
 #    volumes:

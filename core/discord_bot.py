@@ -35,20 +35,6 @@ def emoji_repl(match):
 def slash_mention_repl(match):
     return f"/{match.group(1)}"
 
-async def get_latest_commit_sha() -> str:
-    """Fetch the latest commit SHA from GitHub using the API"""
-    try:
-        current_branch = os.getenv("GIT_BRANCH", "main")
-        async with aiohttp.ClientSession() as sesh:
-            # Use GitHub API to get latest commit
-            url = f"https://api.github.com/repos/SkyKings-Network/GuildBridgeBot/commits/{current_branch}"
-            async with sesh.get(url, headers={'Accept': 'application/vnd.github.v3+json'}) as resp:
-                data = await resp.json()
-                return data['sha']
-    except Exception as e:
-        print(f"{Color.CYAN}Discord{Color.RESET} > Failed to get latest git SHA: {e}")
-        return "unknown"
-    
 async def is_outdated() -> bool:
     return False
 

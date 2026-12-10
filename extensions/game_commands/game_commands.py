@@ -13,14 +13,16 @@ import re
 from core.colors import Color
 
 from discord.ext import commands
-from core.config import ExtensionConfig, ConfigKey, DiscordConfig, HypixelAPIConfig, SkyKingsConfig
+from core.config import ExtensionConfig, ConfigKey, DiscordConfig, HypixelAPIConfig
 from discord_extensions.generic import HELP_EMBED
 
 from .slayer_calculators import calculate_slayer_level, get_next_slayer_level, get_kills_needed
 
 from .classavg_calculator import calculate_classavg
+from .skill_calculators import calculate_fishing_level
 
 from hashlib import sha256
+from urllib.parse import quote
 
 
 class GameCommandConfig(ExtensionConfig, base_key="game_commands"):
@@ -31,8 +33,6 @@ class GameCommandConfig(ExtensionConfig, base_key="game_commands"):
 
 PREFIX = DiscordConfig.prefix 
 
-RULE_BREAKER_LABELS = {"macroer": "Macroer", "irl_trader": "IRL Trader", "scammer": "Scammer"}
-
 def _fmt_coins(value: float) -> str:
     if value >= 1_000_000_000:
         return f"{value / 1_000_000_000:,.2f}B"
@@ -41,6 +41,21 @@ def _fmt_coins(value: float) -> str:
     if value >= 1_000:
         return f"{value / 1_000:,.2f}K"
     return f"{value:,.0f}"
+
+_networth_lib = None
+
+def _calculate_networth(member: dict, bank: float) -> tuple[float, bool]:
+    """Calculates networth with the SkyHelper-Networth npm package. Blocking, run in a thread."""
+    global _networth_lib
+    if _networth_lib is None:
+        from javascript import require
+        _networth_lib = require("skyhelper-networth", "2.12.1")  # installed on first use
+    lib = _networth_lib
+    # fetch prices ourselves, the library passes these arguments in the wrong order internally
+    prices = lib.getPrices(True, 300_000, 3, timeout=30)
+    calculator = lib.ProfileNetworthCalculator(member, None, bank)
+    result = calculator.getNetworth({"prices": prices, "onlyNetworth": True}, timeout=30)
+    return float(result.networth), bool(result.noInventory)
 
 COMMAND_INFO = {
     "help": {
@@ -67,9 +82,13 @@ COMMAND_INFO = {
         "description": "Alias for networth.",
         "usage": f"{PREFIX}nw (player) [profile]",
     },
-    "lookup": {
-        "description": "Check if a player is on the SkyKings rule breaker list.",
-        "usage": f"{PREFIX}lookup (player)",
+    "skycrypt": {
+        "description": "Get a link to a player's SkyCrypt page (sent in Discord).",
+        "usage": f"{PREFIX}skycrypt (player) [profile]",
+    },
+    "overflow": {
+        "description": "Get the fishing overflow XP of a player, or their level if below 50.",
+        "usage": f"{PREFIX}overflow (player) [profile]",
     },
 }
 
@@ -82,7 +101,8 @@ class GameCommands(commands.Cog):
             "ca50": self.ca50,
             "networth": self.networth,
             "nw": self.networth,
-            "lookup": self.lookup,
+            "skycrypt": self.skycrypt,
+            "overflow": self.overflow,
         }
         cmd_list = list(GameCommandConfig.enabled_commands)
         if not GameCommandConfig.enabled_commands:
@@ -120,14 +140,6 @@ class GameCommands(commands.Cog):
     @property
     def hypixel_api_url(self):
         return HypixelAPIConfig.url
-
-    @property
-    def skykings_api_key(self):
-        return SkyKingsConfig.api_key
-
-    @property
-    def skykings_api_url(self):
-        return SkyKingsConfig.api_url
 
     @property
     def antispam(self):
@@ -278,103 +290,105 @@ class GameCommands(commands.Cog):
         level, extra = divmod(xp, 100)
         await chat_msg(f"{player} ({profile['cute_name']}): Level {level:,}, {extra}/100 xp to next level.")
 
+    async def skycrypt(self, name, args, *, officer: bool = False, head: str = None):
+        chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
+        if len(args) == 0 and name.startswith("@"):
+            return await chat_msg("Must provide player name for Discord commands.")
+        player = args.pop(0) if args else name
+        profile = args.pop(0) if args else None
+        try:
+            uuid, player = await self.get_info(player)
+        except aiohttp.ClientResponseError as e:
+            if e.status == 404:
+                return await chat_msg(f"{player} does not exist.")
+            raise
+        url = f"https://sky.shiiyu.moe/stats/{player}"
+        if profile is not None:
+            url += f"/{quote(profile.capitalize(), safe='')}"
+        # Discord only, Hypixel may treat links in guild chat as advertising
+        await self.bot.send_user_message(name, f"{player}'s SkyCrypt: {url}", officer=officer, command=True, head=head)
+
+    async def overflow(self, name, args, *, officer: bool = False, head: str = None):
+        chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
+        if len(args) == 0 and name.startswith("@"):
+            return await chat_msg("Must provide player name for Discord commands.")
+        player = args.pop(0) if args else name
+        profile = args.pop(0) if args else None
+        try:
+            uuid, player = await self.get_info(player)
+        except aiohttp.ClientResponseError as e:
+            if e.status == 404:
+                return await chat_msg(f"{player} does not exist.")
+            raise
+        data = await self.hypixel_request(f"{self.hypixel_api_url}/skyblock/profiles?uuid={uuid}")
+        if not data["success"]:
+            return await chat_msg(f"Failed to get {player}'s profile.")
+        profiles = data["profiles"]
+        if not profiles:
+            return await chat_msg(f"{player} has no profiles.")
+        if profile is None:
+            profile = [p for p in profiles if p.get("selected")]
+            if not profile:
+                profile = profiles
+            profile = profile[0]
+        else:
+            profile = [p for p in profiles if p["cute_name"].lower() == profile.lower()]
+            if not profile:
+                return await chat_msg(f"Invalid profile: {', '.join([p['cute_name'] for p in profiles])}.")
+            profile = profile[0]
+        member = profile["members"].get(uuid)
+        if member is None:
+            return await chat_msg(f"{player} is not in the profile.")
+        xp = member.get("player_data", {}).get("experience", {}).get("SKILL_FISHING")
+        if xp is None:
+            return await chat_msg(f"{player} ({profile['cute_name']}) has no fishing data, their skills API may be disabled.")
+        level, progress, needed = calculate_fishing_level(xp)
+        if needed is None:
+            return await chat_msg(f"{player} ({profile['cute_name']}): Fishing {level}, {int(progress):,} overflow xp.")
+        await chat_msg(
+            f"{player} ({profile['cute_name']}): Fishing {level}, {int(progress):,}/{needed:,} xp to next level."
+        )
+
     async def networth(self, name, args, *, officer: bool = False, head: str = None):
         chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
         if len(args) == 0 and name.startswith("@"):
             return await chat_msg("Must provide player name for Discord commands.")
         player = args.pop(0) if args else name
         profile = args.pop(0) if args else None
-
-        api_key = SkyKingsConfig.api_key
-        if not api_key:
-            return await chat_msg("A SkyKings API Key is needed for this command.")
-
         try:
             uuid, player = await self.get_info(player)
         except aiohttp.ClientResponseError as e:
             if e.status == 404:
                 return await chat_msg(f"{player} does not exist.")
             raise
-
-        # Fetch Hypixel profiles so the API doesn't need to use its own key
-        profiles_data = await self.hypixel_request(
-            f"{self.hypixel_api_url}/skyblock/profiles?uuid={uuid}"
-        )
-        if not profiles_data.get("success"):
-            return await chat_msg(f"Failed to get {player}'s SkyBlock profiles.")
-
-        if self.session is None:
-            self.session = aiohttp.ClientSession()
-        try:
-            async with self.session.post(
-                f"{self.skykings_api_url.rstrip('/')}/networth",
-                params={"api_key": api_key},
-                json={
-                    "profile_data": profiles_data,
-                    "uuid": uuid,
-                    "name": player,
-                    "profile_name": profile,
-                    "include_bank": True,
-                    "include_museum": False,
-                },
-                timeout=aiohttp.ClientTimeout(total=30)
-            ) as resp:
-                data = await resp.json()
-        except Exception as e:
-            return await chat_msg(f"Failed to contact the SkyKings API: {e}")
-
+        data = await self.hypixel_request(f"{self.hypixel_api_url}/skyblock/profiles?uuid={uuid}")
         if not data.get("success"):
-            error_msg = data.get("message") or data.get("error") or "Unknown error"
-            return await chat_msg(f"Error: {error_msg}")
-
-        d = data["data"]
-        player_name = d["player"]["name"]
-        profile_name = d["profile"]["name"]
-        nw = _fmt_coins(d["totals"].get("networth", 0))
-        await chat_msg(f"{player_name} ({profile_name}): Networth {nw} coins.")
-
-    async def lookup(self, name, args, *, officer: bool = False, head: str = None):
-        chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
-        if len(args) == 0 and name.startswith("@"):
-            return await chat_msg("Must provide a player name for Discord commands.")
-        player = args.pop(0) if args else name
-
-        api_key = SkyKingsConfig.api_key
-        if not api_key:
-            return await chat_msg("A SkyKings API Key is needed for this command.")
-
+            return await chat_msg(f"Failed to get {player}'s profile.")
+        profiles = data["profiles"]
+        if not profiles:
+            return await chat_msg(f"{player} has no profiles.")
+        if profile is None:
+            profile = [p for p in profiles if p.get("selected")]
+            if not profile:
+                profile = profiles
+            profile = profile[0]
+        else:
+            profile = [p for p in profiles if p["cute_name"].lower() == profile.lower()]
+            if not profile:
+                return await chat_msg(f"Invalid profile: {', '.join([p['cute_name'] for p in profiles])}.")
+            profile = profile[0]
+        member = profile["members"].get(uuid)
+        if member is None:
+            return await chat_msg(f"{player} is not in the profile.")
+        bank = profile.get("banking", {}).get("balance", 0)
         try:
-            uuid, player = await self.get_info(player)
-        except aiohttp.ClientResponseError as e:
-            if e.status == 404:
-                return await chat_msg(f"{player} does not exist.")
-            raise
-
-        if self.session is None:
-            self.session = aiohttp.ClientSession()
-        try:
-            async with self.session.get(
-                f"{self.skykings_api_url.rstrip('/')}/user/lookup",
-                params={"uuid": uuid, "api_key": api_key},
-                timeout=aiohttp.ClientTimeout(total=15)
-            ) as resp:
-                data = await resp.json()
+            networth, no_inventory = await asyncio.to_thread(_calculate_networth, member, bank)
         except Exception as e:
-            return await chat_msg(f"Failed to contact the SkyKings API: {e}")
-
-        if not data.get("success"):
-            error_msg = data.get("message") or data.get("error") or "Unknown error"
-            return await chat_msg(f"Error: {error_msg}")
-
-        result = data.get("result") or {}
-        if not result.get("flagged"):
-            return await chat_msg(f"{player} is not on the rule breaker list.")
-
-        category = RULE_BREAKER_LABELS.get(result.get("category"), result.get("category") or "Rule Breaker")
-        reason = result.get("reason")
-        msg = f"{player} is on the rule breaker list as a {category}."
-        if reason:
-            msg += f" Reason: {reason}"
+            print(f"{Color.MAGENTA}Game Commands{Color.RESET} > {Color.RED}[ERROR]{Color.RESET} Networth calculation failed: {e}")
+            return await chat_msg(f"Failed to calculate {player}'s networth.")
+        msg = f"{player} ({profile['cute_name']}): Networth {_fmt_coins(networth)} coins."
+        if no_inventory:
+            msg += " (Inventory API disabled)"
         await chat_msg(msg)
 
     async def slayers(self, name, args, *, officer: bool = False, head: str = None):

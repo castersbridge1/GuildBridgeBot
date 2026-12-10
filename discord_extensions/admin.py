@@ -131,7 +131,7 @@ class Admin(commands.Cog):
             return
         embedVar = discord.Embed(color=0x1ABC9C).set_author(name="Updating the bot...")
         await ctx.send(embed=embedVar)
-        url = "https://api.github.com/repos/SkyKings-Network/GuildBridgeBot/commits/main"
+        url = "https://api.github.com/repos/castersbridge1/GuildBridgeBot/commits/main"
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as response:
                 if response.status == 200:
