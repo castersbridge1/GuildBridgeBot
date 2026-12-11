@@ -22,11 +22,12 @@ and events, facilitating better communication and management.
 
 ## Installation and Usage
 
-**For installation, usage, and configuration, please read the wiki: https://github.com/SkyKings-Network/GuildBridgeBot/wiki**
+Copy `example.config.json` to `config.json`, fill it in, then start the bot with `python main.py`.
+To use Docker instead, fill in the environment variables in `compose.yml` and run `docker compose up -d`.
 
 ## Troubleshooting
 
-If you need help troubleshooting, please open an ticket in our Discord server: https://discord.gg/skykings.
+If you need help troubleshooting, please open an ticket in our Discord server: https://discord.gg/fishing.
 
 ## Contributing
 

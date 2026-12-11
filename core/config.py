@@ -10,7 +10,6 @@ __all__ = (
     "DiscordConfig",
     "RedisConfig",
     "SettingsConfig",
-    "SkyKingsConfig",
     "ConfigKey",
     "ExtensionConfig",
     "DataConfig",
@@ -314,12 +313,8 @@ class HypixelAPIConfig(ConfigObject, base_key="hypixel_api"):
     key: str = ConfigKey(str, "")
     url: str = ConfigKey(str, "https://api.hypixel.net/v2")
 
-class SkyKingsConfig(ConfigObject, base_key="skykings"):
-    api_key: str = ConfigKey(str, "")
-    api_url: str = ConfigKey(str, "https://api.skykings.net")
 
-
-_config_objects = [ServerConfig, AccountConfig, DiscordConfig, RedisConfig, SettingsConfig, SkyKingsConfig, HypixelAPIConfig, DataConfig]
+_config_objects = [ServerConfig, AccountConfig, DiscordConfig, RedisConfig, SettingsConfig, HypixelAPIConfig, DataConfig]
 
 
 def validate_config(_config: Dict):

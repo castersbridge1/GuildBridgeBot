@@ -40,7 +40,6 @@ HELP_EMBED.add_field(
           "Override Role: " + (f"<@&{DiscordConfig.overrideRole}>" if DiscordConfig.overrideRole else "❌") + "\n",
     inline=False
 )
-HELP_EMBED.set_footer(text=f"Made by SkyKings")
 
 
 class Generic(commands.Cog):

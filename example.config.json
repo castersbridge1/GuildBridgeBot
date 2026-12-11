@@ -37,9 +37,9 @@
         "printChat": false,
         "hideInviteMessages": false
     },
-    "skykings": {
-        "api_key": "",
-        "api_url": "https://api.skykings.net"
+    "hypixel_api": {
+        "key": "",
+        "url": "https://api.hypixel.net/v2"
     },
     "data": {
         "current_version": "",
