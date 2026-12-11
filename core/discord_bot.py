@@ -358,7 +358,7 @@ class DiscordBridgeBot(commands.Bot):
 
     async def _send_message(self, *args, **kwargs) -> Union[discord.Message, discord.WebhookMessage, None]:
         kwargs["allowed_mentions"] = discord.AllowedMentions.none()
-        if not args and 'content' not in kwargs and 'embed' not in kwargs:
+        if not args and 'content' not in kwargs and 'embed' not in kwargs and 'embeds' not in kwargs:
             print(
                 f"{Color.CYAN}Discord{Color.RESET} > {Color.YELLOW}[WARNING]{Color.RESET} Attempted to send an empty message"
                 )
