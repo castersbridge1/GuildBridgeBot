@@ -918,7 +918,7 @@ class DiscordBridgeBot(commands.Bot):
                 self.dispatch("hypixel_guild_join_request", playername)
                 await self.send_debug_message("Sending join request message")
                 await self.send_message(embed=embed)
-                if SettingsConfig.acceptGuildJoinRequests:
+                if SettingsConfig.autoaccept:
                     await self.send_debug_message("Accepting join request for " + playername)
                     await self.mineflayer_bot.chat(f"/g accept {playername}")
 
