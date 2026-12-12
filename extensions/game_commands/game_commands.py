@@ -305,8 +305,9 @@ class GameCommands(commands.Cog):
         url = f"https://sky.shiiyu.moe/stats/{player}"
         if profile is not None:
             url += f"/{quote(profile.capitalize(), safe='')}"
-        # Discord only, Hypixel may treat links in guild chat as advertising
-        await self.bot.send_user_message(name, f"{player}'s SkyCrypt: {url}", officer=officer, command=True, head=head)
+        # Discord only, Hypixel may treat links in guild chat as advertising.
+        # Sent as plain content (not an embed) so Discord shows the SkyCrypt link preview.
+        await self.bot.send_user_link(name, url, officer=officer, head=head)
 
     async def overflow(self, name, args, *, officer: bool = False, head: str = None):
         chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)

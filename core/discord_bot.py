@@ -439,6 +439,24 @@ class DiscordBridgeBot(commands.Bot):
             embed.set_author(name=("🤖 " + username) if command else username, icon_url=head)
             return await self.send_message(embed=embed, officer=officer)
 
+    async def send_user_link(
+        self, username, url: str, *, officer: bool = False, head: str = None
+    ) -> Union[discord.Message, discord.WebhookMessage, None]:
+        """Send a bare link as message content (not inside an embed) so Discord unfurls its preview."""
+        await self.send_debug_message("Sending user link")
+        head = ("https://www.mc-heads.net/avatar/" + username) if not head else head
+        if self.webhook:
+            return await self.send_message(
+                username=discord.utils.escape_markdown(username),
+                avatar_url=head,
+                content=url,
+                officer=officer,
+            )
+        return await self.send_message(
+            content=f"🤖 **{discord.utils.escape_markdown(username)}**: {url}",
+            officer=officer,
+        )
+
     async def send_minecraft_user_message(self, username, message: discord.Message, *, officer: bool = False):
         if self.chat_cooldown > 0:
             if self.last_chat + self.chat_cooldown > datetime.datetime.now().timestamp():
