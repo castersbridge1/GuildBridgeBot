@@ -36,9 +36,6 @@ def emoji_repl(match):
 def slash_mention_repl(match):
     return f"/{match.group(1)}"
 
-async def is_outdated() -> bool:
-    return False
-
 
 async def _reply_ephemeral(interaction: discord.Interaction, description: str) -> None:
     embed = Embed(description=description, color=discord.Color.red())
@@ -462,21 +459,6 @@ class DiscordBridgeBot(commands.Bot):
                 )
             return None
 
-        is_bot_outdated = await is_outdated()
-        # Add a footer to the embed if the bot is outdated
-        if is_bot_outdated:
-            footer_text = "📩 Bridge Update available!"
-            if 'embed' in kwargs:
-                embed = kwargs['embed']
-                if isinstance(embed, discord.Embed):
-                    if embed.footer.text:
-                        embed.set_footer(text=embed.footer.text + " | " + footer_text)
-                    else:
-                        embed.set_footer(text=footer_text)
-            else:
-                kwargs['embed'] = discord.Embed(description=" ", colour=0xFF6347)
-                kwargs['embed'].set_footer(text=footer_text)
-                
         is_officer = kwargs.pop("officer", False)
         officer_maybe = kwargs.pop("officer_maybe", False)
         if officer_maybe:
