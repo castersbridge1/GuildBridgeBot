@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import os
 import re
 import traceback
@@ -104,6 +105,8 @@ class DiscordBridgeBot(commands.Bot):
             tree_cls=BridgeCommandTree,
         )
         self._app_commands_synced = False
+        # slash commands waiting for their /guild output, per kind of output, oldest first
+        self._command_replies: dict[str, collections.deque] = {}
         self.owner_id = DiscordConfig.ownerId
         self.mineflayer_bot = None
         self.redis_manager = None
@@ -525,6 +528,54 @@ class DiscordBridgeBot(commands.Bot):
                 self.init_webhooks()
                 return await self.send_message(*args, **kwargs, retry=False)
 
+    async def run_guild_command(self, interaction: discord.Interaction, command: str, kind: str,
+                                timeout: float = 15) -> None:
+        """Runs a /guild command and posts its output as the reply to the slash command,
+        so Discord shows who ran it. ``kind`` names the output, see send_command_output."""
+        await interaction.response.defer(thinking=True)
+        done = asyncio.get_running_loop().create_future()
+        pending = (interaction, done)
+        queue = self._command_replies.setdefault(kind, collections.deque())
+        queue.append(pending)
+        try:
+            await self.mineflayer_bot.chat("/g " + command)
+            try:
+                await asyncio.wait_for(asyncio.shield(done), timeout)
+            except asyncio.TimeoutError:
+                if pending in queue:
+                    queue.remove(pending)
+                    await interaction.edit_original_response(embed=Embed(
+                        description=f"Hypixel didn't answer `/guild {command}`. Try again in a moment.",
+                        color=discord.Color.red(),
+                    ))
+                    return
+                await done  # the output is being sent right now
+            if not done.result():
+                await interaction.edit_original_response(content="The output was posted in the channel instead.")
+        finally:
+            if pending in queue:
+                queue.remove(pending)
+
+    async def send_command_output(self, kind: str, *, officer_maybe: bool = False, **kwargs) -> None:
+        """Sends /guild output as the reply to the slash command that asked for it, if one is waiting,
+        otherwise to the channel like any other message (e.g. when it was run in-game or with /override)."""
+        queue = self._command_replies.get(kind)
+        while queue:
+            interaction, done = queue.popleft()
+            if done.done():
+                continue
+            try:
+                await interaction.followup.send(allowed_mentions=discord.AllowedMentions.none(), **kwargs)
+            except discord.HTTPException as e:
+                print(f"{Color.CYAN}Discord{Color.RESET} > Failed to reply to /{interaction.data.get('name')}: {e}")
+                if isinstance(kwargs.get("file"), discord.File):
+                    kwargs["file"].reset()
+                done.set_result(False)
+                break
+            done.set_result(True)
+            return
+        await self.send_message(officer_maybe=officer_maybe, **kwargs)
+
     async def send_user_message(
         self, username, message, *, officer: bool = False, command: bool = False, head: str = None
     ) -> Union[discord.Message, discord.WebhookMessage, None]:
@@ -821,7 +872,7 @@ class DiscordBridgeBot(commands.Bot):
                     desc += f"<t:{int(dt.timestamp())}:f> {message}\n"
                 embed = discord.Embed(color=0x1ABC9C, title="Guild Log", description=desc)
                 embed.set_footer(text=f"Page {page}/{max_pages}")
-                await self.send_message(embed=embed, officer_maybe=True)
+                await self.send_command_output("log", embed=embed, officer_maybe=True)
 
             # Someone joined/left the guild
             elif " joined the guild!" in message:
@@ -1233,7 +1284,7 @@ class DiscordBridgeBot(commands.Bot):
                     description=desc,
                 )
                 embed.set_image(url="attachment://gexp_chart.png")
-                await self.send_message(embed=embed, file=file)
+                await self.send_command_output("info", embed=embed, file=file)
                 # remove the file when we're done with it
                 os.remove(filename)
 
@@ -1259,7 +1310,7 @@ class DiscordBridgeBot(commands.Bot):
                     colour=0x1ABC9C,
                     description=to_send,
                 )
-                await self.send_message(embed=embed)
+                await self.send_command_output("members", embed=embed)
 
             # /g top
             elif "Top Guild Experience" in message:
@@ -1280,7 +1331,7 @@ class DiscordBridgeBot(commands.Bot):
                     colour=0x1ABC9C,
                     description=to_send,
                 )
-                await self.send_message(embed=embed)
+                await self.send_command_output("top", embed=embed)
 
             elif "No one earned guild experience on" in message:
                 line = next(
@@ -1295,7 +1346,7 @@ class DiscordBridgeBot(commands.Bot):
                     colour=0x1ABC9C,
                     description=line,
                 )
-                await self.send_message(embed=embed)
+                await self.send_command_output("top", embed=embed)
             else:
                 await self.send_debug_message(f"Normal message: `{message}`")
                 embed = discord.Embed(colour=0x1ABC9C, description=discord.utils.escape_markdown(message))

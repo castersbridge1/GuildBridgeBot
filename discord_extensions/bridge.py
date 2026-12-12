@@ -23,18 +23,6 @@ class Bridge(commands.Cog):
     def _embed(description, color):
         return discord.Embed(description=description, color=color)
 
-    async def _send_info_command(self, interaction: discord.Interaction, command: str):
-        """Runs a /guild command whose output is bridged to the guild channel."""
-        name = command.split(" ")[0]
-        description = f"Sent the `/guild {name}` command."
-        if interaction.channel_id != DiscordConfig.channel:
-            description += f" Output will appear in <#{DiscordConfig.channel}>."
-        await interaction.response.send_message(
-            embed=self._embed(description, discord.Color.blurple()),
-            ephemeral=True,
-        )
-        await self.bot.mineflayer_bot.chat("/g " + command)
-
     @app_commands.command(description="Invites the user to the guild")
     @app_commands.describe(username="Minecraft username")
     @has_command_role
@@ -183,12 +171,12 @@ class Bridge(commands.Cog):
     @app_commands.command(description="Shows the online members")
     @channel_cooldown(1, 5)
     async def online(self, interaction: discord.Interaction):
-        await self._send_info_command(interaction, "online")
+        await self.bot.run_guild_command(interaction, "online", "members")
 
     @app_commands.command(name="list", description="Shows the list of members")
     @channel_cooldown(1, 5)
     async def _list(self, interaction: discord.Interaction):
-        await self._send_info_command(interaction, "list")
+        await self.bot.run_guild_command(interaction, "list", "members")
 
     @app_commands.command(description="Shows the experience ranking of members")
     @app_commands.describe(days_ago="How many days back to look (0 = today)")
@@ -200,12 +188,12 @@ class Bridge(commands.Cog):
                 ephemeral=True,
             )
             return
-        await self._send_info_command(interaction, f"top {days_ago}")
+        await self.bot.run_guild_command(interaction, f"top {days_ago}", "top")
 
     @app_commands.command(description="Shows guild information")
     @channel_cooldown(1, 5)
     async def info(self, interaction: discord.Interaction):
-        await self._send_info_command(interaction, "info")
+        await self.bot.run_guild_command(interaction, "info", "info")
 
     @app_commands.command(description="Shows the guild audit log")
     @app_commands.describe(params="Optional player name and/or page number")
@@ -221,11 +209,7 @@ class Bridge(commands.Cog):
                 ephemeral=True,
             )
             return
-        await interaction.response.send_message(
-            embed=self._embed("Sent the `/guild log` command.", discord.Color.blurple()),
-            ephemeral=True,
-        )
-        await self.bot.mineflayer_bot.chat(("/g log " + params).strip())
+        await self.bot.run_guild_command(interaction, ("log " + params).strip(), "log")
 
 
 async def setup(bot):
