@@ -10,7 +10,7 @@ HELP_EMBED = discord.Embed(
 )
 HELP_EMBED.add_field(
     name="Command Prefix",
-    value=f"Discord: ``/`` (slash commands)\nIn-game: ``{DiscordConfig.prefix}``"
+    value=f"Discord: ``/`` (slash commands, ``{DiscordConfig.prefix}`` still works)\nIn-game: ``{DiscordConfig.prefix}``"
 )
 HELP_EMBED.add_field(
     name="Discord Commands",

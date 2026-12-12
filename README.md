@@ -15,6 +15,7 @@ and events, facilitating better communication and management.
   - Kicks
   - Mutes and unmutes
 - **Command Handling**: Execute Hypixel guild commands from Discord with slash commands (`/invite`, `/kick`, `/help`, ...).
+  The old `!` commands still work in Discord too, with a reminder of the slash command.
   In-game commands such as `!level` keep using the configured prefix.
 - **Auto-Accept Invites**: Optionally auto-accept guild invites.
 - **Robust Error Handling**: Automatic reconnection and error reporting.

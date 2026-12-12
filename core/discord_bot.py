@@ -13,6 +13,7 @@ import pygal
 from discord import Embed, app_commands
 from discord.ext import commands
 
+from core import prefix_commands
 from core.checks import has_developer_role, NotOwner
 from core.colors import Color
 from core.config import DiscordConfig, RedisConfig, DataConfig, SettingsConfig
@@ -107,6 +108,8 @@ class DiscordBridgeBot(commands.Bot):
         self._app_commands_synced = False
         # slash commands waiting for their /guild output, per kind of output, oldest first
         self._command_replies: dict[str, collections.deque] = {}
+        # guild id -> slash command name -> clickable mention, filled when the commands are registered
+        self._command_mentions: dict[int, dict[str, str]] = {}
         self.owner_id = DiscordConfig.ownerId
         self.mineflayer_bot = None
         self.redis_manager = None
@@ -128,20 +131,10 @@ class DiscordBridgeBot(commands.Bot):
             return True
         return await super().is_owner(user)
 
-    OLD_COMMAND_ALIASES = {"i": "invite", "r": "relog", "o": "override", "over": "override", "nw": "networth"}
-
-    def old_command_to_slash(self, content: str) -> str | None:
-        """Returns the slash command for an old prefix command like "!kick Bob", or None for normal chat."""
-        if not content.startswith(DiscordConfig.prefix):
-            return None
-        words = content[len(DiscordConfig.prefix):].split()
-        if not words:
-            return None
-        name = words[0].lower()
-        name = self.OLD_COMMAND_ALIASES.get(name, name)
-        if name in {command.name for command in self.tree.get_commands()}:
-            return name
-        return None
+    def command_mention(self, name: str, guild: discord.Guild | None) -> str:
+        """A clickable mention of the slash command, or its plain name if it isn't registered (yet)."""
+        mentions = self._command_mentions.get(guild.id if guild else None, {})
+        return mentions.get(name, f"`/{name}`")
 
     async def sync_app_commands(self) -> None:
         """Registers the slash commands in the bridge's server(s), where they show up right away."""
@@ -161,6 +154,7 @@ class DiscordBridgeBot(commands.Bot):
                 if isinstance(e, discord.Forbidden):
                     print(f"{Color.CYAN}Discord{Color.RESET} > Re-invite the bot with the 'applications.commands' scope.")
                 continue
+            self._command_mentions[guild.id] = {command.name: command.mention for command in synced}
             print(f"{Color.CYAN}Discord{Color.RESET} > Synced {len(synced)} slash commands to {guild.name}")
 
     def get_intents(self) -> discord.Intents:
@@ -316,18 +310,20 @@ class DiscordBridgeBot(commands.Bot):
             if message.channel.id not in (DiscordConfig.channel, DiscordConfig.officerChannel):
                 return
 
-            # Discord commands are slash commands now. Point old prefix commands at them
-            # instead of bridging them (and e.g. a kick reason) into guild chat.
-            slash_name = self.old_command_to_slash(message.content)
-            if slash_name is not None:
+            # Old prefix commands still work, but point people at the slash command.
+            # They are never bridged, so e.g. a kick reason doesn't end up in guild chat.
+            found = prefix_commands.find_command(self.tree, message.content, DiscordConfig.prefix)
+            if found is not None:
+                command, words = found
                 await message.reply(
                     embed=Embed(
-                        description=f"Discord commands are slash commands now, use `/{slash_name}` instead.",
+                        description=f"Hey, that's a slash command now: {self.command_mention(command.name, message.guild)}",
                         color=discord.Color.blurple(),
                     ),
-                    delete_after=10,
+                    delete_after=30,
                     mention_author=False,
                 )
+                await prefix_commands.run(self, message, command, words)
                 return
 
             if self.mineflayer_bot is None or not self.mineflayer_bot.is_online():
