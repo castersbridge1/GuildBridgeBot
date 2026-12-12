@@ -41,3 +41,40 @@ def test_non_member_users_never_have_developer_role(monkeypatch):
     monkeypatch.setattr(checks, "developer_role_id", 123)
 
     assert not checks.has_developer_role(MagicMock(spec=discord.User))
+
+
+def make_interaction(user, *, owner=False):
+    interaction = MagicMock(spec=discord.Interaction)
+    interaction.user = user
+    interaction.client = MagicMock()
+
+    async def is_owner(_user):
+        return owner
+
+    interaction.client.is_owner = is_owner
+    return interaction
+
+
+def test_command_role_check_allows_role_and_owner(monkeypatch):
+    import asyncio
+    import pytest
+    from discord import app_commands
+
+    monkeypatch.setattr(checks.DiscordConfig, "commandRole", 7)
+
+    assert asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(7))))
+    assert asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(), owner=True)))
+    with pytest.raises(app_commands.MissingRole):
+        asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(8))))
+    # users outside a server have no roles
+    with pytest.raises(app_commands.MissingRole):
+        asyncio.run(checks.has_command_role_predicate(make_interaction(MagicMock(spec=discord.User))))
+
+
+def test_owner_check_rejects_everyone_else():
+    import asyncio
+    import pytest
+
+    assert asyncio.run(checks.is_owner_predicate(make_interaction(make_member(), owner=True)))
+    with pytest.raises(checks.NotOwner):
+        asyncio.run(checks.is_owner_predicate(make_interaction(make_member())))

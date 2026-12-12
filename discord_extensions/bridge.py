@@ -1,11 +1,15 @@
 import asyncio
-import sys
-import traceback
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 from core.config import DiscordConfig, SettingsConfig
 from core.checks import has_command_role
+
+
+def channel_cooldown(rate: int, per: float):
+    """A cooldown shared by everyone in the channel, like the old prefix commands had."""
+    return app_commands.checks.cooldown(rate, per, key=lambda i: i.channel_id)
 
 
 class Bridge(commands.Cog):
@@ -15,44 +19,45 @@ class Bridge(commands.Cog):
         if self.date_limit < 0:
             self.date_limit = 30
 
-    @commands.command(aliases=['i'])
+    @staticmethod
+    def _embed(description, color):
+        return discord.Embed(description=description, color=color)
+
+    async def _send_info_command(self, interaction: discord.Interaction, command: str):
+        """Runs a /guild command whose output is bridged to the guild channel."""
+        name = command.split(" ")[0]
+        description = f"Sent the `/guild {name}` command."
+        if interaction.channel_id != DiscordConfig.channel:
+            description += f" Output will appear in <#{DiscordConfig.channel}>."
+        await interaction.response.send_message(
+            embed=self._embed(description, discord.Color.blurple()),
+            ephemeral=True,
+        )
+        await self.bot.mineflayer_bot.chat("/g " + command)
+
+    @app_commands.command(description="Invites the user to the guild")
+    @app_commands.describe(username="Minecraft username")
     @has_command_role
-    async def invite(self, ctx, username):
-        msg = await ctx.reply(
-            embed=discord.Embed(
-                description="Sending invite command...",
-                color=discord.Color.gold()
-            )
+    async def invite(self, interaction: discord.Interaction, username: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending invite command...", discord.Color.gold())
         )
         result = await self.bot.send_invite(username)
         await self.bot.send_debug_message(f"Invite to {username}: {result}")
         if not result[0] and result[1] == "timeout":
-            embed = discord.Embed(
-                description="Something went wrong trying to send an invite.",
-                color=discord.Color.red()
-            )
-            await msg.edit(embed=embed)
+            embed = self._embed("Something went wrong trying to send an invite.", discord.Color.red())
         elif not result[0]:
-            embed = discord.Embed(
-                description=f"Could not invite {username} to the guild.",
-                color=discord.Color.red()
-            )
-            await msg.edit(embed=embed)
+            embed = self._embed(f"Could not invite {username} to the guild.", discord.Color.red())
         else:
-            embed = discord.Embed(
-                description=f"Invited {username} to the guild!",
-                color=discord.Color.green()
-            )
-            await msg.edit(embed=embed)
+            embed = self._embed(f"Invited {username} to the guild!", discord.Color.green())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
+    @app_commands.command(description="Kicks the user from the guild")
+    @app_commands.describe(username="Minecraft username", reason="Reason for the kick")
     @has_command_role
-    async def kick(self, ctx, username, *, reason):
-        message = await ctx.send(
-            embed=discord.Embed(
-                description="Sending kick command...",
-                color=discord.Color.gold()
-            )
+    async def kick(self, interaction: discord.Interaction, username: str, reason: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending kick command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g kick " + username + " " + reason)
         try:
@@ -62,28 +67,17 @@ class Bridge(commands.Cog):
                 timeout=5
             )
         except asyncio.TimeoutError:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was kicked.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Could not confirm if {username} was kicked.", discord.Color.red())
         else:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Kicked {username} from the guild.",
-                    color=discord.Color.green()
-                )
-            )
+            embed = self._embed(f"Kicked {username} from the guild.", discord.Color.green())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
+    @app_commands.command(description="Mutes the user for a specific time")
+    @app_commands.describe(username="Minecraft username", time="Duration, for example 30m, 1h or 1d")
     @has_command_role
-    async def mute(self, ctx, username, time):
-        message = await ctx.send(
-            embed=discord.Embed(
-                description="Sending mute command...",
-                color=discord.Color.gold()
-            )
+    async def mute(self, interaction: discord.Interaction, username: str, time: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending mute command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g mute " + username + " " + time)
         try:
@@ -93,28 +87,17 @@ class Bridge(commands.Cog):
                 timeout=5
             )
         except asyncio.TimeoutError:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was muted.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Could not confirm if {username} was muted.", discord.Color.red())
         else:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Muted {username} for {res[2]}.",
-                    color=discord.Color.green()
-                )
-            )
+            embed = self._embed(f"Muted {username} for {res[2]}.", discord.Color.green())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
+    @app_commands.command(description="Unmutes the user")
+    @app_commands.describe(username="Minecraft username")
     @has_command_role
-    async def unmute(self, ctx, username):
-        message = await ctx.send(
-            embed=discord.Embed(
-                description="Sending unmute command...",
-                color=discord.Color.gold()
-            )
+    async def unmute(self, interaction: discord.Interaction, username: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending unmute command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g unmute " + username)
         try:
@@ -124,69 +107,45 @@ class Bridge(commands.Cog):
                 timeout=5
             )
         except asyncio.TimeoutError:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was unmuted.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Could not confirm if {username} was unmuted.", discord.Color.red())
         else:
-            await message.edit(
-                embed=discord.Embed(
-                    description=f"Unmuted {username}.",
-                    color=discord.Color.green()
-                )
-            )
+            embed = self._embed(f"Unmuted {username}.", discord.Color.green())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
+    @app_commands.command(description="Sets the user to a specific rank")
+    @app_commands.describe(username="Minecraft username", rank="Guild rank to set")
     @has_command_role
-    async def setrank(self, ctx, username, rank):
-        msg = await ctx.reply(
-            embed=discord.Embed(
-                description="Sending setrank command...",
-                color=discord.Color.gold()
-            )
+    async def setrank(self, interaction: discord.Interaction, username: str, rank: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending setrank command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g setrank " + username + " " + rank)
-        try:
-            username, from_rank, to_rank = await asyncio.wait(
-                [
-                    self.bot.wait_for(
-                        "hypixel_guild_member_demote",
-                        check=lambda p, f, t: p.lower() == username.lower() and t.lower() == rank.lower()
-                    ),
-                    self.bot.wait_for(
-                        "hypixel_guild_member_promote",
-                        check=lambda p, f, t: p.lower() == username.lower() and t.lower() == rank.lower()
-                    )
-                ],
-                timeout=10,
-                return_when=asyncio.FIRST_COMPLETED
-            )
-        except asyncio.TimeoutError:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was set to {rank}.",
-                    color=discord.Color.red()
-                )
-            )
+
+        def check(player, from_rank, to_rank):
+            return player.lower() == username.lower() and to_rank.lower() == rank.lower()
+
+        waiters = [
+            asyncio.create_task(self.bot.wait_for(event, check=check))
+            for event in ("hypixel_guild_member_demote", "hypixel_guild_member_promote")
+        ]
+        done, pending = await asyncio.wait(waiters, timeout=10, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        if not done:
+            embed = self._embed(f"Could not confirm if {username} was set to {rank}.", discord.Color.red())
         else:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"{username}'s rank was changed from {from_rank} to {to_rank}.",
-                    color=discord.Color.red()
-                )
+            player, from_rank, to_rank = done.pop().result()
+            embed = self._embed(
+                f"{player}'s rank was changed from {from_rank} to {to_rank}.", discord.Color.green()
             )
+        await interaction.edit_original_response(embed=embed)
 
-
-    @commands.command()
+    @app_commands.command(description="Promotes the user")
+    @app_commands.describe(username="Minecraft username")
     @has_command_role
-    async def promote(self, ctx, username):
-        msg = await ctx.reply(
-            embed=discord.Embed(
-                description="Sending promote command...",
-                color=discord.Color.gold()
-            )
+    async def promote(self, interaction: discord.Interaction, username: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending promote command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g promote " + username)
         try:
@@ -196,28 +155,17 @@ class Bridge(commands.Cog):
                 timeout=5
             )
         except asyncio.TimeoutError:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was promoted.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Could not confirm if {username} was promoted.", discord.Color.red())
         else:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"Promoted {username} from {from_rank} to {to_rank}.",
-                    color=discord.Color.green()
-                )
-            )
+            embed = self._embed(f"Promoted {username} from {from_rank} to {to_rank}.", discord.Color.green())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
+    @app_commands.command(description="Demotes the user")
+    @app_commands.describe(username="Minecraft username")
     @has_command_role
-    async def demote(self, ctx, username):
-        msg = await ctx.reply(
-            embed=discord.Embed(
-                description="Sending demote command...",
-                color=discord.Color.gold()
-            )
+    async def demote(self, interaction: discord.Interaction, username: str):
+        await interaction.response.send_message(
+            embed=self._embed("Sending demote command...", discord.Color.gold())
         )
         await self.bot.mineflayer_bot.chat("/g demote " + username)
         try:
@@ -227,134 +175,57 @@ class Bridge(commands.Cog):
                 timeout=5
             )
         except asyncio.TimeoutError:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"Could not confirm if {username} was demoted.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Could not confirm if {username} was demoted.", discord.Color.red())
         else:
-            await msg.edit(
-                embed=discord.Embed(
-                    description=f"Demoted {username} from {from_rank} to {to_rank}.",
-                    color=discord.Color.red()
-                )
-            )
+            embed = self._embed(f"Demoted {username} from {from_rank} to {to_rank}.", discord.Color.red())
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
-    @commands.cooldown(1, 5, commands.BucketType.channel)
-    async def online(self, ctx):
-        await self.bot.mineflayer_bot.chat("/g online")
-        if DiscordConfig.officerChannel == ctx.channel.id:
-            await ctx.reply(
-                embed=discord.Embed(
-                    description=f"Sent the `/guild online` command. Output will appear in <#{DiscordConfig.channel}>.",
-                    color=discord.Color.blurple()
-                ),
-                delete_after=10,
-            )
+    @app_commands.command(description="Shows the online members")
+    @channel_cooldown(1, 5)
+    async def online(self, interaction: discord.Interaction):
+        await self._send_info_command(interaction, "online")
 
-    @commands.command(name="list")
-    @commands.cooldown(1, 5, commands.BucketType.channel)
-    async def _list(self, ctx):
-        await self.bot.mineflayer_bot.chat("/g list")
-        if DiscordConfig.officerChannel == ctx.channel.id:
-            await ctx.reply(
-                embed=discord.Embed(
-                    description=f"Sent the `/guild list` command. Output will appear in <#{DiscordConfig.channel}>.",
-                    color=discord.Color.blurple()
-                ),
-                delete_after=10,
-            )
+    @app_commands.command(name="list", description="Shows the list of members")
+    @channel_cooldown(1, 5)
+    async def _list(self, interaction: discord.Interaction):
+        await self._send_info_command(interaction, "list")
 
-    @commands.command()
-    @commands.cooldown(1, 5, commands.BucketType.channel)
-    async def top(self, ctx, date_int = 0):
-        if date_int <= self.date_limit and date_int >= 0:
-            await self.bot.mineflayer_bot.chat(f"/g top {date_int}")
-            if DiscordConfig.officerChannel == ctx.channel.id:
-                await ctx.reply(
-                    embed=discord.Embed(
-                        description=f"Sent the `/guild top` command. Output will appear in <#{DiscordConfig.channel}>.",
-                        color=discord.Color.blurple()
-                    ),
-                    delete_after=10,
-                )
-        else:
-            embed = discord.Embed(
-                description="Can only view 30 days of history.",
-                color=discord.Color.red()
+    @app_commands.command(description="Shows the experience ranking of members")
+    @app_commands.describe(days_ago="How many days back to look (0 = today)")
+    @channel_cooldown(1, 5)
+    async def top(self, interaction: discord.Interaction, days_ago: int = 0):
+        if not 0 <= days_ago <= self.date_limit:
+            await interaction.response.send_message(
+                embed=self._embed(f"Can only view {self.date_limit} days of history.", discord.Color.red()),
+                ephemeral=True,
             )
-            await ctx.send(embed=embed, ephemeral=True)
-
-    @commands.command()
-    @commands.cooldown(1, 5, commands.BucketType.channel)
-    async def info(self, ctx):
-        await self.bot.mineflayer_bot.chat("/g info")
-        if DiscordConfig.officerChannel == ctx.channel.id:
-            await ctx.reply(
-                embed=discord.Embed(
-                    description=f"Sent the `/guild info` command. Output will appear in <#{DiscordConfig.channel}>.",
-                    color=discord.Color.blurple()
-                ),
-                delete_after=10,
-            )
-
-    @commands.command()
-    @commands.cooldown(1, 3, commands.BucketType.channel)
-    @has_command_role
-    async def log(self, ctx, *, params: str = ""):
-        if DiscordConfig.officerChannel is not None and ctx.channel.id != DiscordConfig.officerChannel:
-            embed = discord.Embed(
-                description=f"The log command must be used in the officer channel: <#{DiscordConfig.officerChannel}>.",
-                color=discord.Color.red()
-            )
-            await ctx.send(embed=embed, delete_after=5)
             return
-        await self.bot.mineflayer_bot.chat("/g log " + params)
+        await self._send_info_command(interaction, f"top {days_ago}")
 
-    @commands.Cog.listener()
-    async def on_command_error(self, ctx, error):
-        error = getattr(error, "original", error)
-        if isinstance(error, commands.CommandOnCooldown):
-            embed = discord.Embed(
-                description=f"This command is on cooldown. Try again in {error.retry_after:.2f} seconds.",
-                color=discord.Color.red()
+    @app_commands.command(description="Shows guild information")
+    @channel_cooldown(1, 5)
+    async def info(self, interaction: discord.Interaction):
+        await self._send_info_command(interaction, "info")
+
+    @app_commands.command(description="Shows the guild audit log")
+    @app_commands.describe(params="Optional player name and/or page number")
+    @channel_cooldown(1, 3)
+    @has_command_role
+    async def log(self, interaction: discord.Interaction, params: str = ""):
+        if DiscordConfig.officerChannel is not None and interaction.channel_id != DiscordConfig.officerChannel:
+            await interaction.response.send_message(
+                embed=self._embed(
+                    f"The log command must be used in the officer channel: <#{DiscordConfig.officerChannel}>.",
+                    discord.Color.red()
+                ),
+                ephemeral=True,
             )
-            await ctx.send(embed=embed, delete_after=5)
-        elif isinstance(error, (commands.CheckFailure, commands.CheckAnyFailure)):
-            embed = discord.Embed(
-                description="You do not have permission to use this command.",
-                color=discord.Color.red()
-            )
-            await ctx.send(embed=embed, delete_after=5)
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                description="You are missing a required argument: `" + error.param.name + "`",
-                color=discord.Color.red()
-            )
-            await ctx.send(embed=embed, delete_after=5)
-        elif isinstance(error, commands.CommandNotFound):
-            message = ctx.message
-            if not str(message.content).startswith(DiscordConfig.prefix):
-                pass
-            elif message.channel.id == DiscordConfig.channel:
-                await self.bot.send_minecraft_user_message(message.author.display_name, message)
-            elif message.channel.id == DiscordConfig.officerChannel:
-                await self.bot.send_minecraft_user_message(message.author.display_name, message, officer=True)
-        elif isinstance(error, commands.BadArgument):
-            embed = discord.Embed(
-                description="Invalid argument: " + str(error),
-                color=discord.Color.red()
-            )
-            await ctx.send(embed=embed, delete_after=5)
-        else:
-            await self.bot.send_debug_message(
-                f"An error occurred in {ctx.command.name}\n\n"
-                f"```py\n"
-                f"{''.join(traceback.format_exception(type(error), error, error.__traceback__))}\n"
-                f"```"
-            )
+            return
+        await interaction.response.send_message(
+            embed=self._embed("Sent the `/guild log` command.", discord.Color.blurple()),
+            ephemeral=True,
+        )
+        await self.bot.mineflayer_bot.chat(("/g log " + params).strip())
 
 
 async def setup(bot):

@@ -2,9 +2,10 @@ import asyncio
 import os
 
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 from core.config import DiscordConfig, SettingsConfig, DataConfig, ServerConfig, AccountConfig, RedisConfig
-from core.checks import has_override_role, has_command_role
+from core.checks import has_override_role, has_command_role, is_owner
 
 import json
 import aiohttp
@@ -29,14 +30,18 @@ class Admin(commands.Cog):
         with open("config.json", "w") as f:
             json.dump(config, f, indent=4)
 
-    @commands.command()
+    @app_commands.command(description="Toggles guild join / leave notifications")
     @has_override_role
-    async def notifications(self, ctx):
+    async def notifications(self, interaction: discord.Interaction):
+        await interaction.response.send_message(
+            embed=discord.Embed(color=0x1ABC9C, description="`/g notifications` has been sent!"),
+            ephemeral=True,
+        )
         await self.bot.mineflayer_bot.chat("/g notifications")
 
-    @commands.command()
+    @app_commands.command(description="Toggles auto accepting guild join requests")
     @has_override_role
-    async def toggleaccept(self, ctx):
+    async def toggleaccept(self, interaction: discord.Interaction):
         if SettingsConfig.autoaccept:
             embedVar = discord.Embed(
                 description=":white_check_mark: Auto accepting guild join requests is now ``off``!"
@@ -47,19 +52,11 @@ class Admin(commands.Cog):
             embedVar = discord.Embed(description=":white_check_mark: Auto accepting guild join requests is now ``on``!")
             SettingsConfig.autoaccept = True
             self._persist_setting("autoaccept", True)
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
 
-    @commands.command()
-    async def toggleinvites(self, ctx):
-        """Toggle hiding of guild invite messages (Owner only)"""
-        if not await ctx.bot.is_owner(ctx.author):
-            embedVar = discord.Embed(
-                color=discord.Color.red(),
-                description=":x: This command can only be used by the bot owner!"
-            )
-            await ctx.send(embed=embedVar)
-            return
-
+    @app_commands.command(description="Toggles hiding guild invite messages (Owner only)")
+    @is_owner
+    async def toggleinvites(self, interaction: discord.Interaction):
         if SettingsConfig.hideInviteMessages:
             embedVar = discord.Embed(
                 description=":white_check_mark: Guild invite messages will now be ``shown``!"
@@ -73,12 +70,11 @@ class Admin(commands.Cog):
             SettingsConfig.hideInviteMessages = True
             self._persist_setting("hideInviteMessages", True)
         
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
 
-    @commands.command()
+    @app_commands.command(description="Toggles printing in-game chat to the console")
     @has_override_role
-    async def toggleprintchat(self, ctx):
-        """Toggle forwarding of in-game chat to console output."""
+    async def toggleprintchat(self, interaction: discord.Interaction):
         if SettingsConfig.printChat:
             embedVar = discord.Embed(
                 description=":white_check_mark: Chat printing is now ``off``!"
@@ -92,31 +88,33 @@ class Admin(commands.Cog):
             SettingsConfig.printChat = True
             self._persist_setting("printChat", True)
 
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
         
 
-    @commands.command(aliases=['r'])
+    @app_commands.command(description="Relogs the Minecraft bot")
     @has_command_role
-    async def relog(self, ctx):
+    async def relog(self, interaction: discord.Interaction):
         embedVar = discord.Embed(color=0x1ABC9C).set_author(name="Restarting the bot...")
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
         try:
             self.bot.mineflayer_bot.stop(True)
         except Exception as e:
             print(e)
             embedVar = discord.Embed(color=0x1ABC9C).set_author(name="Error while restarting the bot!")
-            await ctx.send(embed=embedVar)
+            await interaction.edit_original_response(embed=embedVar)
 
-    @commands.command(aliases=['o', 'over'])
+    @app_commands.command(description="Forces the bot to run a Minecraft command")
+    @app_commands.describe(command="The command to run, without the leading /")
     @has_override_role
-    async def override(self, ctx, *, command):
-        await self.bot.mineflayer_bot.chat("/" + command)
+    async def override(self, interaction: discord.Interaction, command: str):
+        command = command.removeprefix("/")
         embedVar = discord.Embed(color=0x1ABC9C, description=f"`/{command}` has been sent!")
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
+        await self.bot.mineflayer_bot.chat("/" + command)
 
-    @commands.command(hidden=os.getenv("IS_DOCKER") == 1)
+    @app_commands.command(description="Updates the bot and restarts it")
     @has_override_role
-    async def update(self, ctx):
+    async def update(self, interaction: discord.Interaction):
         if os.getenv("IS_DOCKER") == "1":
             embedVar = discord.Embed(
                 color=discord.Color.red(),
@@ -127,10 +125,10 @@ class Admin(commands.Cog):
                             "docker compose -f compose.yml up -d\n"
                             "```"
             )
-            await ctx.send(embed=embedVar)
+            await interaction.response.send_message(embed=embedVar)
             return
         embedVar = discord.Embed(color=0x1ABC9C).set_author(name="Updating the bot...")
-        await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
         url = "https://api.github.com/repos/castersbridge1/GuildBridgeBot/commits/main"
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as response:
@@ -160,29 +158,23 @@ class Admin(commands.Cog):
         await self.bot.close()
         await asyncio.sleep(10)
 
-    @commands.command()
+    @app_commands.command(description="Reloads the bot's extensions")
     @has_override_role
-    async def reload(self, ctx):
+    async def reload(self, interaction: discord.Interaction):
         embedVar = discord.Embed(color=0x1ABC9C).set_author(name="Reloading extensions...")
-        msg = await ctx.send(embed=embedVar)
+        await interaction.response.send_message(embed=embedVar)
         if os.getenv("IS_DOCKER") != "1":
             os.system("git pull")
         for ext in list(self.bot.extensions):
             await self.bot.reload_extension(ext)
+        # pick up slash commands that were added, removed or changed by the update
+        await self.bot.sync_app_commands()
         embed = discord.Embed(color=0x1ABC9C).set_author(name="Extensions reloaded!")
-        await msg.edit(embed=embed)
+        await interaction.edit_original_response(embed=embed)
 
-    @commands.command()
-    async def config(self, ctx):
-        """Shows current configuration settings (Owner only)"""
-        if not await ctx.bot.is_owner(ctx.author):
-            embedVar = discord.Embed(
-                color=discord.Color.red(),
-                description=":x: This command can only be used by the bot owner!"
-            )
-            await ctx.send(embed=embedVar)
-            return
-
+    @app_commands.command(description="Shows the current bot configuration (Owner only)")
+    @is_owner
+    async def config(self, interaction: discord.Interaction):
         embedVar = discord.Embed(
             title="⚙️ Bot Configuration",
             color=0x1ABC9C,
@@ -202,7 +194,7 @@ class Admin(commands.Cog):
             f"**Officer Channel:** {f'<#{DiscordConfig.officerChannel}>' if DiscordConfig.officerChannel else '`Not set`'}\n"
             f"**Command Role:** <@&{DiscordConfig.commandRole}>\n"
             f"**Override Role:** <@&{DiscordConfig.overrideRole}>\n"
-            f"**Prefix:** `{DiscordConfig.prefix}`\n"
+            f"**In-game Prefix:** `{DiscordConfig.prefix}`\n"
             f"**Webhook:** `{'✅ Configured' if DiscordConfig.webhookURL else '❌ Not set'}`\n"
             f"**Officer Webhook:** `{'✅ Configured' if DiscordConfig.officerWebhookURL else '❌ Not set'}`\n"
             f"**Debug Webhook:** `{'✅ Configured' if DiscordConfig.debugWebhookURL else '❌ Not set'}`"
@@ -250,8 +242,8 @@ class Admin(commands.Cog):
                 inline=False
             )
 
-        embedVar.set_footer(text=f"Requested by {ctx.author}")
-        await ctx.send(embed=embedVar)
+        embedVar.set_footer(text=f"Requested by {interaction.user}")
+        await interaction.response.send_message(embed=embedVar, ephemeral=True)
 
     @tasks.loop(seconds=60)
     async def check_bot_status(self):

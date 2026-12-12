@@ -1,7 +1,7 @@
 import os
 
 import discord
-from discord.ext import commands
+from discord import app_commands
 
 from core.colors import Color
 from core.config import DiscordConfig
@@ -31,17 +31,35 @@ def has_developer_role(user) -> bool:
     return developer_role_id in user._roles
 
 
-async def has_override_role_predicate(ctx):
-    if DiscordConfig.overrideRole in ctx.author._roles or await ctx.bot.is_owner(ctx.author):
+async def _has_role_or_owner(interaction: discord.Interaction, role_id) -> bool:
+    if role_id is not None and role_id in getattr(interaction.user, "_roles", []):
         return True
-    raise commands.MissingRole(DiscordConfig.overrideRole)
-
-has_override_role = commands.check(has_override_role_predicate)
+    return await interaction.client.is_owner(interaction.user)
 
 
-async def has_command_role_predicate(ctx):
-    if DiscordConfig.commandRole in ctx.author._roles or await ctx.bot.is_owner(ctx.author):
+async def has_override_role_predicate(interaction: discord.Interaction):
+    if await _has_role_or_owner(interaction, DiscordConfig.overrideRole):
         return True
-    raise commands.MissingRole(DiscordConfig.commandRole)
+    raise app_commands.MissingRole(DiscordConfig.overrideRole)
 
-has_command_role = commands.check(has_command_role_predicate)
+has_override_role = app_commands.check(has_override_role_predicate)
+
+
+async def has_command_role_predicate(interaction: discord.Interaction):
+    if await _has_role_or_owner(interaction, DiscordConfig.commandRole):
+        return True
+    raise app_commands.MissingRole(DiscordConfig.commandRole)
+
+has_command_role = app_commands.check(has_command_role_predicate)
+
+
+class NotOwner(app_commands.CheckFailure):
+    """Raised when a command that only the bot owner may use is run by someone else."""
+
+
+async def is_owner_predicate(interaction: discord.Interaction):
+    if await interaction.client.is_owner(interaction.user):
+        return True
+    raise NotOwner()
+
+is_owner = app_commands.check(is_owner_predicate)

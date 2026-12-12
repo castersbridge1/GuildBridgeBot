@@ -14,7 +14,8 @@ and events, facilitating better communication and management.
   - Promotions and demotions
   - Kicks
   - Mutes and unmutes
-- **Command Handling**: Execute Hypixel guild commands from Discord.
+- **Command Handling**: Execute Hypixel guild commands from Discord with slash commands (`/invite`, `/kick`, `/help`, ...).
+  In-game commands such as `!level` keep using the configured prefix.
 - **Auto-Accept Invites**: Optionally auto-accept guild invites.
 - **Robust Error Handling**: Automatic reconnection and error reporting.
 - **Customizable Appearance**: Use Discord webhooks for more control over bot messages.
@@ -23,6 +24,8 @@ and events, facilitating better communication and management.
 ## Installation and Usage
 
 Copy `example.config.json` to `config.json`, fill it in, then start the bot with `python main.py`.
+The bot registers its slash commands in the server of the bridge channel when it starts, so it needs to be invited
+with the `bot` and `applications.commands` scopes. Slash commands only work in the guild and officer channels.
 To use Docker instead, fill in the environment variables in `compose.yml` and run `docker compose up -d`.
 
 Optionally, set the `BRIDGE_DEVELOPER_ROLE_ID` environment variable to a Discord role ID. Members with that role

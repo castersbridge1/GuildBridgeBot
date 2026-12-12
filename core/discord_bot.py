@@ -9,10 +9,10 @@ from typing import Any, Union
 import aiohttp
 import discord
 import pygal
-from discord import Embed
+from discord import Embed, app_commands
 from discord.ext import commands
 
-from core.checks import has_developer_role
+from core.checks import has_developer_role, NotOwner
 from core.colors import Color
 from core.config import DiscordConfig, RedisConfig, DataConfig, SettingsConfig
 from core.minecraft_bot import MinecraftBotManager
@@ -40,16 +40,72 @@ async def is_outdated() -> bool:
     return False
 
 
+async def _reply_ephemeral(interaction: discord.Interaction, description: str) -> None:
+    embed = Embed(description=description, color=discord.Color.red())
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+    except discord.HTTPException:
+        pass
+
+
+class BridgeCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction, /) -> bool:
+        if interaction.type is not discord.InteractionType.application_command:
+            return True
+        if interaction.channel_id not in (DiscordConfig.channel, DiscordConfig.officerChannel):
+            channels = f"<#{DiscordConfig.channel}>"
+            if DiscordConfig.officerChannel:
+                channels += f" or <#{DiscordConfig.officerChannel}>"
+            await _reply_ephemeral(interaction, f"Bridge commands can only be used in {channels}.")
+            return False
+        bot = self.client
+        if not bot.is_ready() or bot.mineflayer_bot is None or not bot.mineflayer_bot.is_ready():
+            await _reply_ephemeral(interaction, "The bridge bot is not ready yet. Try again in a moment.")
+            return False
+        print(f"{Color.CYAN}Discord{Color.RESET} > Command /{interaction.data.get('name')} "
+              f"has been invoked by {interaction.user}")
+        return True
+
+    async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError, /) -> None:
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await _reply_ephemeral(
+                interaction, f"This command is on cooldown. Try again in {error.retry_after:.2f} seconds."
+            )
+        elif isinstance(error, NotOwner):
+            await _reply_ephemeral(interaction, ":x: This command can only be used by the bot owner!")
+        elif isinstance(error, app_commands.CheckFailure):
+            await _reply_ephemeral(interaction, "You do not have permission to use this command.")
+        elif isinstance(error, app_commands.TransformerError):
+            await _reply_ephemeral(interaction, "Invalid argument: " + str(error))
+        else:
+            original = getattr(error, "original", error)
+            name = interaction.command.qualified_name if interaction.command else "unknown command"
+            await self.client.send_debug_message(
+                f"An error occurred in /{name}\n\n"
+                f"```py\n"
+                f"{''.join(traceback.format_exception(type(original), original, original.__traceback__))}\n"
+                f"```"
+            )
+            traceback.print_exception(type(original), original, original.__traceback__)
+            await _reply_ephemeral(interaction, "Something went wrong while running this command.")
+
+
 class DiscordBridgeBot(commands.Bot):
     def __init__(self):
         super().__init__(
-            command_prefix=commands.when_mentioned_or(DiscordConfig.prefix), case_insensitive=True,
+            # Discord commands are slash commands; the prefix is only used for in-game commands.
+            command_prefix=commands.when_mentioned,
             allowed_mentions=discord.AllowedMentions(everyone=False), intents=discord.Intents(
                 guild_messages=True, message_content=True, guilds=True, members=True,
             ),
             help_command=None,
             activity=discord.Game(name="Guild Bridge Bot"),
+            tree_cls=BridgeCommandTree,
         )
+        self._app_commands_synced = False
         self.owner_id = DiscordConfig.ownerId
         self.mineflayer_bot = None
         self.redis_manager = None
@@ -61,7 +117,6 @@ class DiscordBridgeBot(commands.Bot):
         self.debug_webhook: discord.Webhook | None = None
         self.name = None
         self.startup_messages = []
-        self.add_check(self.ready_check)
         self.chat_cooldown = DiscordConfig.chatCooldown
         self.last_chat = 0
         self.last_bridge_sender = {}
@@ -72,8 +127,40 @@ class DiscordBridgeBot(commands.Bot):
             return True
         return await super().is_owner(user)
 
-    async def ready_check(self, ctx):
-        return self.is_ready() and self.mineflayer_bot.is_ready()
+    OLD_COMMAND_ALIASES = {"i": "invite", "r": "relog", "o": "override", "over": "override", "nw": "networth"}
+
+    def old_command_to_slash(self, content: str) -> str | None:
+        """Returns the slash command for an old prefix command like "!kick Bob", or None for normal chat."""
+        if not content.startswith(DiscordConfig.prefix):
+            return None
+        words = content[len(DiscordConfig.prefix):].split()
+        if not words:
+            return None
+        name = words[0].lower()
+        name = self.OLD_COMMAND_ALIASES.get(name, name)
+        if name in {command.name for command in self.tree.get_commands()}:
+            return name
+        return None
+
+    async def sync_app_commands(self) -> None:
+        """Registers the slash commands in the bridge's server(s), where they show up right away."""
+        guilds = {}
+        for channel_id in (DiscordConfig.channel, DiscordConfig.officerChannel):
+            channel = self.get_channel(channel_id) if channel_id else None
+            if channel is not None and getattr(channel, "guild", None) is not None:
+                guilds[channel.guild.id] = channel.guild
+        for guild in guilds.values():
+            try:
+                self.tree.clear_commands(guild=guild)
+                self.tree.copy_global_to(guild=guild)
+                synced = await self.tree.sync(guild=guild)
+            except discord.HTTPException as e:
+                print(f"{Color.CYAN}Discord{Color.RESET} > {Color.RED}[ERROR]{Color.RESET} "
+                      f"Failed to sync slash commands to {guild.name}: {e}")
+                if isinstance(e, discord.Forbidden):
+                    print(f"{Color.CYAN}Discord{Color.RESET} > Re-invite the bot with the 'applications.commands' scope.")
+                continue
+            print(f"{Color.CYAN}Discord{Color.RESET} > Synced {len(synced)} slash commands to {guild.name}")
 
     def get_intents(self) -> discord.Intents:
         """Returns a mutable intents class for the bot."""
@@ -185,6 +272,10 @@ class DiscordBridgeBot(commands.Bot):
 
             return await self.close()
         self.init_webhooks()
+        if not self._app_commands_synced:
+            # once per run: on_ready also fires on reconnects, and syncing is rate limited
+            self._app_commands_synced = True
+            await self.sync_app_commands()
         if not getattr(self, "_update_task", None) or self._update_task.done():
             self._update_task = asyncio.create_task(self.check_bridge_updates())
   
@@ -221,10 +312,24 @@ class DiscordBridgeBot(commands.Bot):
             if message.content.lstrip().startswith("--"):
                 return
 
-            if str(message.content).startswith(DiscordConfig.prefix) and message.channel.id in (DiscordConfig.channel,
-                                                                                                DiscordConfig.officerChannel):
-                await self.process_commands(message)
-            elif not self.mineflayer_bot.is_online():
+            if message.channel.id not in (DiscordConfig.channel, DiscordConfig.officerChannel):
+                return
+
+            # Discord commands are slash commands now. Point old prefix commands at them
+            # instead of bridging them (and e.g. a kick reason) into guild chat.
+            slash_name = self.old_command_to_slash(message.content)
+            if slash_name is not None:
+                await message.reply(
+                    embed=Embed(
+                        description=f"Discord commands are slash commands now, use `/{slash_name}` instead.",
+                        color=discord.Color.blurple(),
+                    ),
+                    delete_after=10,
+                    mention_author=False,
+                )
+                return
+
+            if self.mineflayer_bot is None or not self.mineflayer_bot.is_online():
                 return
             elif message.channel.id == DiscordConfig.channel:
                 await self.send_minecraft_user_message(message.author.display_name, message)
@@ -257,8 +362,8 @@ class DiscordBridgeBot(commands.Bot):
                     return
                 await self.send_minecraft_user_message(username, message, officer=officer)
 
-    async def on_command_completion(self, ctx):
-        if ctx.channel.id not in (
+    async def on_app_command_completion(self, interaction: discord.Interaction, command):
+        if interaction.channel_id not in (
             DiscordConfig.channel,
             DiscordConfig.officerChannel
         ):
@@ -281,20 +386,23 @@ class DiscordBridgeBot(commands.Bot):
 
             embed.add_field(
                 name="Executed by",
-                value=ctx.author.mention,
+                value=interaction.user.mention,
                 inline=False
             )
 
             embed.add_field(
                 name="Command",
                 value=discord.utils.escape_markdown(
-                    ctx.message.content
+                    " ".join(
+                        [f"/{command.qualified_name}"]
+                        + [f"{name}:{value}" for name, value in interaction.namespace]
+                    )
                 )[:1024],
                 inline=False
             )
 
             embed.set_thumbnail(
-                url=ctx.author.display_avatar.url
+                url=interaction.user.display_avatar.url
             )
 
             await channel.send(
@@ -305,9 +413,6 @@ class DiscordBridgeBot(commands.Bot):
         except Exception as e:
             print(f"[Command Logger] Error: {e}")
 
-
-    async def on_command(self, ctx):
-        print(f"{Color.CYAN}Discord{Color.RESET} > Command {ctx.command} has been invoked by {ctx.author}")
 
     async def on_mc_bot_state_update(self, state):
         pass

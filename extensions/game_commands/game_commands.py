@@ -12,6 +12,8 @@ import re
 
 from core.colors import Color
 
+import discord
+from discord import app_commands
 from discord.ext import commands
 from core.config import ExtensionConfig, ConfigKey, DiscordConfig, HypixelAPIConfig
 from discord_extensions.generic import HELP_EMBED
@@ -31,7 +33,9 @@ class GameCommandConfig(ExtensionConfig, base_key="game_commands"):
     use_antispam: bool = ConfigKey(bool, default=False)
     command_cooldown: float = ConfigKey(float, default=5.0)  # seconds
 
-PREFIX = DiscordConfig.prefix 
+PREFIX = DiscordConfig.prefix
+HELP_FIELD_NAME = "Game Commands"
+HELP_DESCRIPTION_LINE = "``( )`` = Argument required in Discord, optional in-game"
 
 def _fmt_coins(value: float) -> str:
     if value >= 1_000_000_000:
@@ -119,11 +123,13 @@ class GameCommands(commands.Cog):
         self.session = None
         self.index = 0
         self.last_command = None
-        HELP_EMBED.description += "\n``( )`` = Argument required in Discord, optional in-game"
+        HELP_EMBED.description += "\n" + HELP_DESCRIPTION_LINE
         HELP_EMBED.insert_field_at(
             2,
-            name="Game Commands",
-            value="\n".join([f"``{v['usage']}`` {v['description']}" for k, v in COMMAND_INFO.items() if k in cmd_list]),
+            name=HELP_FIELD_NAME,
+            value=f"In-game with ``{PREFIX}``, in Discord as slash commands (``/level``, ...)\n" + "\n".join(
+                [f"``{v['usage']}`` {v['description']}" for k, v in COMMAND_INFO.items() if k in cmd_list]
+            ),
             inline=False
         )
         if GameCommandConfig.hypixel_api_key and not HypixelAPIConfig.key:
@@ -166,12 +172,20 @@ class GameCommands(commands.Cog):
                     break
         await self.bot.send_user_message(name, content, officer=officer, command=True, head=head)
 
+    def cooldown_remaining(self) -> float:
+        if self.last_command is None:
+            return 0.0
+        return max(0.0, GameCommandConfig.command_cooldown - (time.time() - self.last_command))
+
     async def process_command(self, name, message, *, officer: bool = False, head: str = None):
-        if self.last_command is not None and time.time() - self.last_command < GameCommandConfig.command_cooldown:
-            return
-        self.last_command = time.time()
         command = message.split(" ")[0]
         args = message.split(" ")[1:]
+        await self.run_command(name, command, args, officer=officer, head=head)
+
+    async def run_command(self, name, command, args, *, officer: bool = False, head: str = None):
+        if self.cooldown_remaining() > 0:
+            return
+        self.last_command = time.time()
         try:
             cmd = self.commands.get(command)
             if cmd:
@@ -197,18 +211,71 @@ class GameCommands(commands.Cog):
             return
         await self.process_command(name, message[1:], officer=True, head=head)
 
-    # discord invocation
-    @commands.Cog.listener()
-    async def on_command_error(self, ctx, error):
-        error = getattr(error, "original", error)
-        if isinstance(error, commands.CommandNotFound):
-            if ctx.channel.id == DiscordConfig.channel:
-                print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Invoking from Discord")
-                await self.on_hypixel_guild_message("@" + ctx.author.name, ctx.message.content, head=ctx.author.display_avatar.url)
-            elif ctx.channel.id == DiscordConfig.officerChannel:
-                print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Invoking from Discord")
-                await self.on_hypixel_guild_officer_message("@" + ctx.author.name, ctx.message.content, head=ctx.author.display_avatar.url)
-            
+    # discord invocation (slash commands)
+    async def run_from_discord(self, interaction: discord.Interaction, command: str, args: list):
+        args = [str(arg) for arg in args if arg is not None and str(arg) != ""]
+        if command not in self.commands:
+            return await interaction.response.send_message(f"The `{command}` command is disabled.", ephemeral=True)
+        remaining = self.cooldown_remaining()
+        if remaining > 0:
+            return await interaction.response.send_message(
+                f"Game commands are on cooldown. Try again in {remaining:.1f} seconds.", ephemeral=True
+            )
+        officer = interaction.channel_id == DiscordConfig.officerChannel
+        await interaction.response.send_message(
+            f"Running `{PREFIX}{' '.join([command, *args])}`...", ephemeral=True
+        )
+        print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Invoking from Discord")
+        await self.run_command(
+            "@" + interaction.user.name, command, args,
+            officer=officer, head=interaction.user.display_avatar.url,
+        )
+
+    @app_commands.command(name="level", description=COMMAND_INFO["level"]["description"])
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
+    async def level_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+        await self.run_from_discord(interaction, "level", [player, profile])
+
+    @app_commands.command(name="slayers", description=COMMAND_INFO["slayers"]["description"])
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name", boss="Only show this slayer boss")
+    async def slayers_slash(self, interaction: discord.Interaction, player: str, profile: str = None, boss: str = None):
+        if boss is not None and profile is None:
+            return await interaction.response.send_message(
+                "Please also pick a profile when choosing a boss.", ephemeral=True
+            )
+        await self.run_from_discord(interaction, "slayers", [player, profile, boss])
+
+    @app_commands.command(name="ca50", description=COMMAND_INFO["ca50"]["description"])
+    @app_commands.describe(
+        player="Minecraft username", profile="SkyBlock profile name",
+        mayor="Mayor XP boost in percent", global_boost="Global XP boost in percent",
+    )
+    async def ca50_slash(
+        self, interaction: discord.Interaction, player: str, profile: str = None,
+        mayor: float = None, global_boost: float = None,
+    ):
+        args = [player, profile]
+        if mayor is not None:
+            args.append(f"m{mayor:g}")
+        if global_boost is not None:
+            args.append(f"g{global_boost:g}")
+        await self.run_from_discord(interaction, "ca50", args)
+
+    @app_commands.command(name="networth", description=COMMAND_INFO["networth"]["description"])
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
+    async def networth_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+        await self.run_from_discord(interaction, "networth", [player, profile])
+
+    @app_commands.command(name="skycrypt", description="Get a link to a player's SkyCrypt page.")
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
+    async def skycrypt_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+        await self.run_from_discord(interaction, "skycrypt", [player, profile])
+
+    @app_commands.command(name="overflow", description=COMMAND_INFO["overflow"]["description"])
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
+    async def overflow_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+        await self.run_from_discord(interaction, "overflow", [player, profile])
+
     async def hypixel_request(self, *args, **kwargs):
         if "headers" not in kwargs:  
             kwargs["headers"] = {"API-Key": self.hypixel_api_key}
@@ -226,11 +293,11 @@ class GameCommands(commands.Cog):
         if self.session is not None:
             await self.session.close()
         for i, field in enumerate(HELP_EMBED.fields):
-            if field.name == "Game Commands":
+            if field.name == HELP_FIELD_NAME:
                 HELP_EMBED.remove_field(i)
                 break
         # remove line from description
-        HELP_EMBED.description = "\n".join([line for line in HELP_EMBED.description.splitlines() if not line == "``( )`` = Argument required in Discord, optional in-game"])
+        HELP_EMBED.description = "\n".join([line for line in HELP_EMBED.description.splitlines() if not line == HELP_DESCRIPTION_LINE])
 
     async def get_info(self, username):
         if self.session is None:

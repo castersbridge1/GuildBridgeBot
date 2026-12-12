@@ -1,4 +1,5 @@
 import discord
+from discord import app_commands
 from discord.ext import commands
 from core.config import DiscordConfig
 
@@ -9,27 +10,28 @@ HELP_EMBED = discord.Embed(
 )
 HELP_EMBED.add_field(
     name="Command Prefix",
-    value=f"Prefix: ``{DiscordConfig.prefix}``"
+    value=f"Discord: ``/`` (slash commands)\nIn-game: ``{DiscordConfig.prefix}``"
 )
 HELP_EMBED.add_field(
     name="Discord Commands",
-    value=f"``{DiscordConfig.prefix}invite <username>`` Invites the user to the guild\n"
-          f"``{DiscordConfig.prefix}promote <username>`` Promotes the given user\n"
-          f"``{DiscordConfig.prefix}demote <username>`` Demotes the given user\n"
-          f"``{DiscordConfig.prefix}setrank <username> <rank>`` Sets the given user to a specific rank\n"
-          f"``{DiscordConfig.prefix}kick <username> [reason]`` Kicks the given user\n"
-          f"``{DiscordConfig.prefix}notifications`` Toggles join / leave notifications\n"
-          f"``{DiscordConfig.prefix}online`` Shows the online members\n"
-          f"``{DiscordConfig.prefix}list`` Shows the list of members\n"
-          f"``{DiscordConfig.prefix}top`` Shows experience ranking of members for the day\n"
-          f"``{DiscordConfig.prefix}info``Shows guild information\n"
-          f"``{DiscordConfig.prefix}override <command>`` Forces the bot to use a given command\n"
-          f"``{DiscordConfig.prefix}toggleaccept`` Toggles auto accepting members joining the guild\n"
-          f"``{DiscordConfig.prefix}toggleinvites`` Toggles hiding guild invite messages (Owner only)\n"
-          f"``{DiscordConfig.prefix}config`` Shows current bot configuration (Owner only)\n"
-          f"``{DiscordConfig.prefix}mute <username> <time>`` Mutes the user for a specific time\n"
-          f"``{DiscordConfig.prefix}unmute <username>`` Unmutes the user\n"
-          f"``{DiscordConfig.prefix}log [params]`` Shows guild audit logs",
+    value="``/invite <username>`` Invites the user to the guild\n"
+          "``/promote <username>`` Promotes the given user\n"
+          "``/demote <username>`` Demotes the given user\n"
+          "``/setrank <username> <rank>`` Sets the given user to a specific rank\n"
+          "``/kick <username> <reason>`` Kicks the given user\n"
+          "``/mute <username> <time>`` Mutes the user for a specific time\n"
+          "``/unmute <username>`` Unmutes the user\n"
+          "``/notifications`` Toggles join / leave notifications\n"
+          "``/online`` Shows the online members\n"
+          "``/list`` Shows the list of members\n"
+          "``/top [days_ago]`` Shows experience ranking of members for the day\n"
+          "``/info`` Shows guild information\n"
+          "``/log [params]`` Shows guild audit logs\n"
+          "``/relog`` Relogs the Minecraft bot\n"
+          "``/override <command>`` Forces the bot to use a given command\n"
+          "``/toggleaccept`` Toggles auto accepting members joining the guild\n"
+          "``/toggleinvites`` Toggles hiding guild invite messages (Owner only)\n"
+          "``/config`` Shows current bot configuration (Owner only)",
     inline=False
 )
 HELP_EMBED.add_field(
@@ -46,10 +48,10 @@ class Generic(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command()
-    async def help(self, ctx):
-        HELP_EMBED.timestamp = ctx.message.created_at
-        await ctx.send(embed=HELP_EMBED)
+    @app_commands.command(description="Shows the bridge bot's commands")
+    async def help(self, interaction: discord.Interaction):
+        HELP_EMBED.timestamp = interaction.created_at
+        await interaction.response.send_message(embed=HELP_EMBED)
 
 
 async def setup(bot):
