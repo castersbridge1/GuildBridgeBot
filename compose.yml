@@ -10,6 +10,8 @@ services:
       - BRIDGE_ACCOUNT_EMAIL=
       - BRIDGE_DISCORD_TOKEN=
       - BRIDGE_DISCORD_CHANNEL=
+      # optional: members with this Discord role can use every command, like the bot owner
+#      - BRIDGE_DEVELOPER_ROLE_ID=
 #  you can add additional bridge bots by duplicating the above, like so:
 #  bridge-bot-2:
 #    image: "ghcr.io/castersbridge1/bridge-bot:latest"

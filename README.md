@@ -25,6 +25,9 @@ and events, facilitating better communication and management.
 Copy `example.config.json` to `config.json`, fill it in, then start the bot with `python main.py`.
 To use Docker instead, fill in the environment variables in `compose.yml` and run `docker compose up -d`.
 
+Optionally, set the `BRIDGE_DEVELOPER_ROLE_ID` environment variable to a Discord role ID. Members with that role
+can use every command, including owner-only ones, as if they were the bot owner.
+
 ## Troubleshooting
 
 If you need help troubleshooting, please open an ticket in our Discord server: https://discord.gg/fishing.

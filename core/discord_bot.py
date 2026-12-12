@@ -12,6 +12,7 @@ import pygal
 from discord import Embed
 from discord.ext import commands
 
+from core.checks import has_developer_role
 from core.colors import Color
 from core.config import DiscordConfig, RedisConfig, DataConfig, SettingsConfig
 from core.minecraft_bot import MinecraftBotManager
@@ -64,6 +65,12 @@ class DiscordBridgeBot(commands.Bot):
         self.chat_cooldown = DiscordConfig.chatCooldown
         self.last_chat = 0
         self.last_bridge_sender = {}
+
+    async def is_owner(self, user: discord.abc.User, /) -> bool:
+        # The developer role (BRIDGE_DEVELOPER_ROLE_ID) gets every permission the owner has.
+        if has_developer_role(user):
+            return True
+        return await super().is_owner(user)
 
     async def ready_check(self, ctx):
         return self.is_ready() and self.mineflayer_bot.is_ready()

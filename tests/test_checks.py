@@ -1,0 +1,43 @@
+from unittest.mock import MagicMock
+
+import discord
+
+from core import checks
+
+
+def make_member(*role_ids):
+    member = MagicMock(spec=discord.Member)
+    member._roles = list(role_ids)
+    return member
+
+
+def test_developer_role_id_is_read_from_environment(monkeypatch):
+    monkeypatch.setenv("BRIDGE_DEVELOPER_ROLE_ID", " 123 ")
+    assert checks._read_developer_role_id() == 123
+
+
+def test_developer_role_id_unset_or_invalid_is_ignored(monkeypatch):
+    monkeypatch.delenv("BRIDGE_DEVELOPER_ROLE_ID", raising=False)
+    assert checks._read_developer_role_id() is None
+
+    monkeypatch.setenv("BRIDGE_DEVELOPER_ROLE_ID", "not-a-number")
+    assert checks._read_developer_role_id() is None
+
+
+def test_member_with_developer_role_has_it(monkeypatch):
+    monkeypatch.setattr(checks, "developer_role_id", 123)
+
+    assert checks.has_developer_role(make_member(5, 123))
+    assert not checks.has_developer_role(make_member(5))
+
+
+def test_nobody_has_developer_role_when_unset(monkeypatch):
+    monkeypatch.setattr(checks, "developer_role_id", None)
+
+    assert not checks.has_developer_role(make_member(123))
+
+
+def test_non_member_users_never_have_developer_role(monkeypatch):
+    monkeypatch.setattr(checks, "developer_role_id", 123)
+
+    assert not checks.has_developer_role(MagicMock(spec=discord.User))
