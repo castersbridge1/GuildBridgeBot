@@ -26,6 +26,8 @@ and events, facilitating better communication and management.
 Copy `example.config.json` to `config.json`, fill it in, then start the bot with `python main.py`.
 The bot registers its slash commands in the server of the bridge channel when it starts, so it needs to be invited
 with the `bot` and `applications.commands` scopes. Slash commands only work in the guild and officer channels.
+Several bridge bots can share one bot token as long as each has its own channels: each bot ignores commands from
+channels that aren't its own.
 To use Docker instead, fill in the environment variables in `compose.yml` and run `docker compose up -d`.
 
 Optionally, set the `BRIDGE_DEVELOPER_ROLE_ID` environment variable to a Discord role ID. Members with that role

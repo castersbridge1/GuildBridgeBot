@@ -53,14 +53,12 @@ async def _reply_ephemeral(interaction: discord.Interaction, description: str) -
 
 class BridgeCommandTree(app_commands.CommandTree):
     async def interaction_check(self, interaction: discord.Interaction, /) -> bool:
+        if interaction.channel_id not in (DiscordConfig.channel, DiscordConfig.officerChannel):
+            # Ignore silently: another bridge bot running on the same token may own this channel,
+            # and only the first reply to an interaction counts.
+            return False
         if interaction.type is not discord.InteractionType.application_command:
             return True
-        if interaction.channel_id not in (DiscordConfig.channel, DiscordConfig.officerChannel):
-            channels = f"<#{DiscordConfig.channel}>"
-            if DiscordConfig.officerChannel:
-                channels += f" or <#{DiscordConfig.officerChannel}>"
-            await _reply_ephemeral(interaction, f"Bridge commands can only be used in {channels}.")
-            return False
         bot = self.client
         if not bot.is_ready() or bot.mineflayer_bot is None or not bot.mineflayer_bot.is_ready():
             await _reply_ephemeral(interaction, "The bridge bot is not ready yet. Try again in a moment.")
