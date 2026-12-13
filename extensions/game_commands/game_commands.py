@@ -6,6 +6,7 @@ Uses the Hypixel API.
 
 import aiohttp
 import asyncio
+import contextvars
 import traceback
 import time
 import re
@@ -34,6 +35,9 @@ class GameCommandConfig(ExtensionConfig, base_key="game_commands"):
     command_cooldown: float = ConfigKey(float, default=5.0)  # seconds
 
 PREFIX = DiscordConfig.prefix
+# The slash (or Discord ! command) being run right now in this task, if any: its output is
+# posted as the reply to it, so Discord shows who ran it. In-game commands leave this unset.
+_discord_reply: contextvars.ContextVar[dict | None] = contextvars.ContextVar("game_command_discord_reply", default=None)
 HELP_FIELD_NAME = "Game Commands"
 HELP_DESCRIPTION_LINE = "``( )`` = Argument required in Discord, optional in-game"
 
@@ -170,7 +174,21 @@ class GameCommands(commands.Cog):
                     await self.bot.wait_for("hypixel_guild_message_send_failed", timeout=1)
                 except asyncio.TimeoutError:
                     break
-        await self.bot.send_user_message(name, content, officer=officer, command=True, head=head)
+        if not await self.reply_in_discord(embed=discord.Embed(description=content, colour=0x1ABC9C)):
+            await self.bot.send_user_message(name, content, officer=officer, command=True, head=head)
+
+    async def reply_in_discord(self, **kwargs) -> bool:
+        """Posts output as the reply to the Discord command being run, if there is one."""
+        state = _discord_reply.get()
+        if state is None:
+            return False
+        try:
+            await state["interaction"].followup.send(allowed_mentions=discord.AllowedMentions.none(), **kwargs)
+        except discord.HTTPException as e:
+            print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Failed to reply in Discord: {e}")
+            return False
+        state["replied"] = True
+        return True
 
     def cooldown_remaining(self) -> float:
         if self.last_command is None:
@@ -222,14 +240,19 @@ class GameCommands(commands.Cog):
                 f"Game commands are on cooldown. Try again in {remaining:.1f} seconds.", ephemeral=True
             )
         officer = interaction.channel_id == DiscordConfig.officerChannel
-        await interaction.response.send_message(
-            f"Running `{PREFIX}{' '.join([command, *args])}`...", ephemeral=True
-        )
+        await interaction.response.defer(thinking=True)
         print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Invoking from Discord")
-        await self.run_command(
-            "@" + interaction.user.name, command, args,
-            officer=officer, head=interaction.user.display_avatar.url,
-        )
+        state = {"interaction": interaction, "replied": False}
+        token = _discord_reply.set(state)
+        try:
+            await self.run_command(
+                "@" + interaction.user.name, command, args,
+                officer=officer, head=interaction.user.display_avatar.url,
+            )
+        finally:
+            _discord_reply.reset(token)
+        if not state["replied"]:
+            await interaction.edit_original_response(content="The command didn't return anything.")
 
     @app_commands.command(name="level", description=COMMAND_INFO["level"]["description"])
     @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
@@ -374,7 +397,8 @@ class GameCommands(commands.Cog):
             url += f"/{quote(profile.capitalize(), safe='')}"
         # Discord only, Hypixel may treat links in guild chat as advertising.
         # Sent as plain content (not an embed) so Discord shows the SkyCrypt link preview.
-        await self.bot.send_user_link(name, url, officer=officer, head=head)
+        if not await self.reply_in_discord(content=url):
+            await self.bot.send_user_link(name, url, officer=officer, head=head)
 
     async def overflow(self, name, args, *, officer: bool = False, head: str = None):
         chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)

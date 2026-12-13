@@ -315,15 +315,8 @@ class DiscordBridgeBot(commands.Bot):
             found = prefix_commands.find_command(self.tree, message.content, DiscordConfig.prefix)
             if found is not None:
                 command, words = found
-                await message.reply(
-                    embed=Embed(
-                        description=f"Hey, that's a slash command now: {self.command_mention(command.name, message.guild)}",
-                        color=discord.Color.blurple(),
-                    ),
-                    delete_after=30,
-                    mention_author=False,
-                )
-                await prefix_commands.run(self, message, command, words)
+                hint = f"Hey, that's a slash command now: {self.command_mention(command.name, message.guild)}"
+                await prefix_commands.run(self, message, command, words, hint=hint)
                 return
 
             if self.mineflayer_bot is None or not self.mineflayer_bot.is_online():

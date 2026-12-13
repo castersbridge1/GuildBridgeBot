@@ -52,8 +52,10 @@ class PrefixInteraction:
     """The parts of discord.Interaction the bridge's slash commands use, backed by a message."""
     type = discord.InteractionType.application_command
 
-    def __init__(self, client, message: discord.Message, command: app_commands.Command):
+    def __init__(self, client, message: discord.Message, command: app_commands.Command, hint: str | None = None):
         self.client = client
+        # put above the first reply, so the hint and the command's answer are one message
+        self.hint = hint
         self.message = message
         self.command = command
         self.user = message.author
@@ -69,6 +71,9 @@ class PrefixInteraction:
         self.followup = _Followup(self)
 
     async def _reply(self, content=None, *, embed=None, file=None, ephemeral=False):
+        if self.hint:
+            content = self.hint if content is None else f"{self.hint}\n{content}"
+            self.hint = None
         kwargs = {"content": content, "embed": embed, "mention_author": False,
                   "allowed_mentions": discord.AllowedMentions.none()}
         if file is not None:
@@ -127,9 +132,10 @@ def parse_arguments(command: app_commands.Command, words: list[str]) -> dict:
     return values
 
 
-async def run(client, message: discord.Message, command: app_commands.Command, words: list[str]) -> None:
+async def run(client, message: discord.Message, command: app_commands.Command, words: list[str],
+              hint: str | None = None) -> None:
     tree = client.tree
-    interaction = PrefixInteraction(client, message, command)
+    interaction = PrefixInteraction(client, message, command, hint)
     if not await tree.interaction_check(interaction):
         return
     try:
