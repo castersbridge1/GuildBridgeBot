@@ -14,6 +14,11 @@ from core.config import ServerConfig, SettingsConfig, AccountConfig
 
 
 class MinecraftBotManager:
+    # A Microsoft device code is valid for 15 minutes. Until the bot has joined
+    # the server it counts as starting for this long, so the status check does
+    # not shut it down while someone is still signing in.
+    LOGIN_TIMEOUT = 20 * 60
+
     def __init__(self, client, bot):
         self.client = client
         self.bot = bot
@@ -23,6 +28,8 @@ class MinecraftBotManager:
         self.auto_restart = True
         self._online = False
         self._starting = False
+        self._stopped = False
+        self._started_at = time.monotonic()
         if SettingsConfig.printChat:
             print(f"{Color.GREEN}Minecraft{Color.RESET} > {Color.YELLOW}[WARNING]{Color.RESET} Chat logging is enabled!")
 
@@ -34,6 +41,9 @@ class MinecraftBotManager:
 
     def is_starting(self):
         return self._starting
+
+    def login_timed_out(self):
+        return self._starting and time.monotonic() - self._started_at > self.LOGIN_TIMEOUT
 
     async def chat(self, message):
         try:
@@ -50,6 +60,10 @@ class MinecraftBotManager:
                 raise
 
     def stop(self, restart: bool = True):
+        # A failed connection can fire both "error" and "end"; only act on the first.
+        if self._stopped:
+            return
+        self._stopped = True
         print(f"{Color.GREEN}Minecraft{Color.RESET} > Stopping bot...")
         # idk why but this literally never works
         # so skip it and force terminate the js environment
@@ -87,6 +101,7 @@ class MinecraftBotManager:
                 self.send_to_discord("Bot Online\n" + "\n".join(self.client.startup_messages))
                 print(f"{Color.GREEN}Minecraft{Color.RESET} > Bot is logged in as", self.bot.username)
             self._online = True
+            self._starting = False
             self.client.dispatch("minecraft_ready")
             time.sleep(3)
             self.bot.chat("/limbo")
@@ -123,6 +138,12 @@ class MinecraftBotManager:
         def error(reason):
             print(reason)
             self.client.dispatch("minecraft_error")
+            if not self._online:
+                # Failed before joining, e.g. the sign-in code expired. No "end"
+                # follows when no connection was opened, so restart from here to
+                # print a new code.
+                print(f"{Color.GREEN}Minecraft{Color.RESET} > Failed to start the bot")
+                self.stop(self.auto_restart)
 
         @javascript.On(self.bot, "messagestr")
         def chat(message, _, raw_message, *args):
@@ -255,5 +276,6 @@ class MinecraftBotManager:
                 return cls.createbot(client)
             raise
         print(f"{Color.GREEN}Minecraft{Color.RESET} > Events registered")
-        botcls._starting = False
+        # Still starting: signing in and joining happen in the background and
+        # the "spawn" handler clears this once the bot is on the server.
         return botcls

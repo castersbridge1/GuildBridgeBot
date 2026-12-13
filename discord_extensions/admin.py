@@ -248,8 +248,15 @@ class Admin(commands.Cog):
     @tasks.loop(seconds=60)
     async def check_bot_status(self):
         try:
-            if self.bot.mineflayer_bot is not None:
-                if self.bot.mineflayer_bot.is_online() or self.bot.mineflayer_bot.is_starting():
+            mc_bot = self.bot.mineflayer_bot
+            if mc_bot is not None:
+                if mc_bot.is_online():
+                    pass
+                elif mc_bot.login_timed_out():
+                    print("Discord > Minecraft bot did not log in in time!")
+                    await self.bot.close()
+                    await asyncio.sleep(10)
+                elif mc_bot.is_starting():
                     pass
                 else:
                     print("Discord > Bot is offline!")
