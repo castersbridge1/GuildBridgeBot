@@ -31,6 +31,9 @@ Several bridge bots can share one bot token as long as each has its own channels
 channels that aren't its own.
 To use Docker instead, fill in the environment variables in `compose.yml` and run `docker compose up -d`.
 
+`commandRole` and `overrideRole` each take a list of Discord role IDs, for example `[123, 456]`, and members with any
+of them get access. With environment variables, separate the IDs with commas (`BRIDGE_DISCORD_COMMANDROLE=123,456`).
+
 Optionally, set the `BRIDGE_DEVELOPER_ROLE_ID` environment variable to a Discord role ID. Members with that role
 can use every command, including owner-only ones, as if they were the bot owner.
 

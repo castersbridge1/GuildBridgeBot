@@ -31,8 +31,13 @@ def has_developer_role(user) -> bool:
     return developer_role_id in user._roles
 
 
-async def _has_role_or_owner(interaction: discord.Interaction, role_id) -> bool:
-    if role_id is not None and role_id in getattr(interaction.user, "_roles", []):
+def format_roles(role_ids) -> str:
+    return ", ".join(f"<@&{role_id}>" for role_id in role_ids)
+
+
+async def _has_role_or_owner(interaction: discord.Interaction, role_ids) -> bool:
+    user_roles = getattr(interaction.user, "_roles", [])
+    if any(role_id in user_roles for role_id in role_ids):
         return True
     return await interaction.client.is_owner(interaction.user)
 
@@ -40,7 +45,7 @@ async def _has_role_or_owner(interaction: discord.Interaction, role_id) -> bool:
 async def has_override_role_predicate(interaction: discord.Interaction):
     if await _has_role_or_owner(interaction, DiscordConfig.overrideRole):
         return True
-    raise app_commands.MissingRole(DiscordConfig.overrideRole)
+    raise app_commands.MissingAnyRole(DiscordConfig.overrideRole)
 
 has_override_role = app_commands.check(has_override_role_predicate)
 
@@ -48,7 +53,7 @@ has_override_role = app_commands.check(has_override_role_predicate)
 async def has_command_role_predicate(interaction: discord.Interaction):
     if await _has_role_or_owner(interaction, DiscordConfig.commandRole):
         return True
-    raise app_commands.MissingRole(DiscordConfig.commandRole)
+    raise app_commands.MissingAnyRole(DiscordConfig.commandRole)
 
 has_command_role = app_commands.check(has_command_role_predicate)
 

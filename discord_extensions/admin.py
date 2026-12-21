@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from core.config import DiscordConfig, SettingsConfig, DataConfig, ServerConfig, AccountConfig, RedisConfig
-from core.checks import has_override_role, has_command_role, is_owner
+from core.checks import has_override_role, has_command_role, is_owner, format_roles
 
 import json
 import aiohttp
@@ -192,8 +192,8 @@ class Admin(commands.Cog):
         discord_info = (
             f"**Channel:** <#{DiscordConfig.channel}>\n"
             f"**Officer Channel:** {f'<#{DiscordConfig.officerChannel}>' if DiscordConfig.officerChannel else '`Not set`'}\n"
-            f"**Command Role:** <@&{DiscordConfig.commandRole}>\n"
-            f"**Override Role:** <@&{DiscordConfig.overrideRole}>\n"
+            f"**Command Roles:** {format_roles(DiscordConfig.commandRole) or '`Not set`'}\n"
+            f"**Override Roles:** {format_roles(DiscordConfig.overrideRole) or '`Not set`'}\n"
             f"**In-game Prefix:** `{DiscordConfig.prefix}`\n"
             f"**Webhook:** `{'✅ Configured' if DiscordConfig.webhookURL else '❌ Not set'}`\n"
             f"**Officer Webhook:** `{'✅ Configured' if DiscordConfig.officerWebhookURL else '❌ Not set'}`\n"

@@ -1,6 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
+from core.checks import format_roles
 from core.config import DiscordConfig
 
 HELP_EMBED = discord.Embed(
@@ -38,8 +39,8 @@ HELP_EMBED.add_field(
     name="Info",
     value="Guild Channel: " + (f"<#{DiscordConfig.channel}>" if DiscordConfig.channel else "❌") + "\n" +
           "Officer Channel: " + (f"<#{DiscordConfig.officerChannel}>" if DiscordConfig.officerChannel else "❌") + "\n" +
-          "Command Role: " + (f"<@&{DiscordConfig.commandRole}>" if DiscordConfig.commandRole else "❌") + "\n" +
-          "Override Role: " + (f"<@&{DiscordConfig.overrideRole}>" if DiscordConfig.overrideRole else "❌") + "\n",
+          "Command Roles: " + (format_roles(DiscordConfig.commandRole) or "❌") + "\n" +
+          "Override Roles: " + (format_roles(DiscordConfig.overrideRole) or "❌") + "\n",
     inline=False
 )
 

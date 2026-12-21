@@ -72,7 +72,12 @@ class ConfigKey:
                     )
                 raise InvalidConfig(f"Missing required key '{self.key}' in section '{self.basekey}'")
             return self.default
-        elif not isinstance(value, self.type):
+        # a list key may be written as a single value or a comma separated string
+        if self.type is list and isinstance(value, int):
+            value = [value]
+        elif self.type is list and isinstance(value, str):
+            value = [item.strip() for item in value.split(",") if item.strip()]
+        if not isinstance(value, self.type):
             try:
                 value = self.type(value)
             except Exception:
@@ -181,7 +186,7 @@ class ConfigObject(metaclass=_ConfigObject, base_key=""):
                     elif v.type is int:
                         env_value = int(env_value)
                     elif v.type is list and v.list_type:
-                        env_value = [v.list_type(item.strip()) for item in env_value.split(",")]
+                        env_value = [v.list_type(item.strip()) for item in env_value.split(",") if item.strip()]
                     data[k] = env_value
                 else:
                     data[k] = v.default if v.default not in (..., None) else ""
@@ -280,8 +285,8 @@ class DiscordConfig(ConfigObject, base_key="discord"):
     allowCrosschat: List[int] = ConfigKey(list, [], list_type=int)
     officerChannel: Union[int, None] = ConfigKey(int, None)
     allowOfficerCrosschat: List[int] = ConfigKey(list, [], list_type=int)
-    commandRole: Union[int, None] = ConfigKey(int, None)
-    overrideRole: Union[int, None] = ConfigKey(int, None)
+    commandRole: List[int] = ConfigKey(list, [], list_type=int)
+    overrideRole: List[int] = ConfigKey(list, [], list_type=int)
     ownerId: Union[int, None] = ConfigKey(int, None)
     prefix: str = ConfigKey(str, "!")
     webhookURL: Union[str, None] = ConfigKey(str, None)

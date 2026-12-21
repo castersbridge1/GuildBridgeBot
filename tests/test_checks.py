@@ -60,14 +60,15 @@ def test_command_role_check_allows_role_and_owner(monkeypatch):
     import pytest
     from discord import app_commands
 
-    monkeypatch.setattr(checks.DiscordConfig, "commandRole", 7)
+    monkeypatch.setattr(checks.DiscordConfig, "commandRole", [6, 7])
 
+    assert asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(6))))
     assert asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(7))))
     assert asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(), owner=True)))
-    with pytest.raises(app_commands.MissingRole):
+    with pytest.raises(app_commands.MissingAnyRole):
         asyncio.run(checks.has_command_role_predicate(make_interaction(make_member(8))))
     # users outside a server have no roles
-    with pytest.raises(app_commands.MissingRole):
+    with pytest.raises(app_commands.MissingAnyRole):
         asyncio.run(checks.has_command_role_predicate(make_interaction(MagicMock(spec=discord.User))))
 
 
@@ -78,3 +79,13 @@ def test_owner_check_rejects_everyone_else():
     assert asyncio.run(checks.is_owner_predicate(make_interaction(make_member(), owner=True)))
     with pytest.raises(checks.NotOwner):
         asyncio.run(checks.is_owner_predicate(make_interaction(make_member())))
+
+
+def test_role_keys_accept_single_ids_and_lists():
+    key = checks.DiscordConfig.keys["commandRole"]
+
+    assert key.validate(7) == [7]
+    assert key.validate("7") == [7]
+    assert key.validate("7, 8,") == [7, 8]
+    assert key.validate([7, "8"]) == [7, 8]
+    assert key.validate("") == []
