@@ -5,6 +5,8 @@ services:
     container_name: bridge-bot  # optional: set a custom container name
     volumes:
       - .minecraft:/root/.minecraft
+      # accounts linked with CastersUtility's /link
+      - /root/link:/root/link:ro
     environment:
       - BRIDGE_USE_ENV_CONFIG=true
       - BRIDGE_ACCOUNT_EMAIL=
@@ -19,6 +21,7 @@ services:
 #    container_name: bridge-bot-2
 #    volumes:
 #      - .minecraft:/root/.minecraft
+#      - /root/link:/root/link:ro
 #    environment:
 #      - BRIDGE_USE_ENV_CONFIG=true
 #      - BRIDGE_ACCOUNT_EMAIL=

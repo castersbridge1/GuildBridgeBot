@@ -17,6 +17,9 @@ and events, facilitating better communication and management.
 - **Command Handling**: Execute Hypixel guild commands from Discord with slash commands (`/invite`, `/kick`, `/help`, ...).
   The old `!` commands still work in Discord too, with a reminder of the slash command.
   In-game commands such as `!level` keep using the configured prefix.
+- **Linked Accounts**: Game commands such as `/level` use your own Minecraft account if you leave out the username
+  and linked it with CastersUtility's `/link`. The bot reads the links from `/root/link/links.json`, so with Docker
+  `/root/link` has to be mounted as in `compose.yml`.
 - **Auto-Accept Invites**: Optionally auto-accept guild invites.
 - **Robust Error Handling**: Automatic reconnection and error reporting.
 - **Customizable Appearance**: Use Discord webhooks for more control over bot messages.

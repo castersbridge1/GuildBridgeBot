@@ -17,6 +17,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from core.config import ExtensionConfig, ConfigKey, DiscordConfig, HypixelAPIConfig
+from core.links import LINK_COMMAND_MENTION, get_linked_uuid
 from discord_extensions.generic import HELP_EMBED
 
 from .slayer_calculators import calculate_slayer_level, get_next_slayer_level, get_kills_needed
@@ -39,7 +40,12 @@ PREFIX = DiscordConfig.prefix
 # posted as the reply to it, so Discord shows who ran it. In-game commands leave this unset.
 _discord_reply: contextvars.ContextVar[dict | None] = contextvars.ContextVar("game_command_discord_reply", default=None)
 HELP_FIELD_NAME = "Game Commands"
-HELP_DESCRIPTION_LINE = "``( )`` = Argument required in Discord, optional in-game"
+HELP_DESCRIPTION_LINE = "``( )`` = Optional in-game, and in Discord if you linked your account"
+
+def _is_boost_arg(arg: str) -> bool:
+    """Whether a ca50 argument is an XP boost like "m5" or "global" instead of a player or profile."""
+    arg = arg.lower()
+    return arg in ("m", "g", "mayor", "global") or re.fullmatch(r"[mg]\d+(?:\.\d+)?%?", arg) is not None
 
 def _fmt_coins(value: float) -> str:
     if value >= 1_000_000_000:
@@ -231,6 +237,8 @@ class GameCommands(commands.Cog):
 
     # discord invocation (slash commands)
     async def run_from_discord(self, interaction: discord.Interaction, command: str, args: list):
+        # the player comes first: slash commands pass None if it was left out, "!" commands just have no word for it
+        no_player = not args or args[0] is None or (command == "ca50" and _is_boost_arg(args[0]))
         args = [str(arg) for arg in args if arg is not None and str(arg) != ""]
         if command not in self.commands:
             return await interaction.response.send_message(f"The `{command}` command is disabled.", ephemeral=True)
@@ -239,6 +247,18 @@ class GameCommands(commands.Cog):
             return await interaction.response.send_message(
                 f"Game commands are on cooldown. Try again in {remaining:.1f} seconds.", ephemeral=True
             )
+        if no_player:
+            uuid = get_linked_uuid(interaction.user.id)
+            if uuid is None:
+                return await interaction.response.send_message(
+                    embed=discord.Embed(
+                        description=f"Your Minecraft account isn't linked. Use {LINK_COMMAND_MENTION} to link it, "
+                                    "or specify a username.",
+                        color=discord.Color.red(),
+                    ),
+                    ephemeral=True,
+                )
+            args.insert(0, uuid)
         officer = interaction.channel_id == DiscordConfig.officerChannel
         await interaction.response.defer(thinking=True)
         print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Invoking from Discord")
@@ -255,13 +275,13 @@ class GameCommands(commands.Cog):
             await interaction.edit_original_response(content="The command didn't return anything.")
 
     @app_commands.command(name="level", description=COMMAND_INFO["level"]["description"])
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
-    async def level_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name")
+    async def level_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None):
         await self.run_from_discord(interaction, "level", [player, profile])
 
     @app_commands.command(name="slayers", description=COMMAND_INFO["slayers"]["description"])
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name", boss="Only show this slayer boss")
-    async def slayers_slash(self, interaction: discord.Interaction, player: str, profile: str = None, boss: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name", boss="Only show this slayer boss")
+    async def slayers_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None, boss: str = None):
         if boss is not None and profile is None:
             return await interaction.response.send_message(
                 "Please also pick a profile when choosing a boss.", ephemeral=True
@@ -270,11 +290,11 @@ class GameCommands(commands.Cog):
 
     @app_commands.command(name="ca50", description=COMMAND_INFO["ca50"]["description"])
     @app_commands.describe(
-        player="Minecraft username", profile="SkyBlock profile name",
+        player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name",
         mayor="Mayor XP boost in percent", global_boost="Global XP boost in percent",
     )
     async def ca50_slash(
-        self, interaction: discord.Interaction, player: str, profile: str = None,
+        self, interaction: discord.Interaction, player: str = None, profile: str = None,
         mayor: float = None, global_boost: float = None,
     ):
         args = [player, profile]
@@ -285,18 +305,18 @@ class GameCommands(commands.Cog):
         await self.run_from_discord(interaction, "ca50", args)
 
     @app_commands.command(name="networth", description=COMMAND_INFO["networth"]["description"])
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
-    async def networth_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name")
+    async def networth_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None):
         await self.run_from_discord(interaction, "networth", [player, profile])
 
     @app_commands.command(name="skycrypt", description="Get a link to a player's SkyCrypt page.")
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
-    async def skycrypt_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name")
+    async def skycrypt_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None):
         await self.run_from_discord(interaction, "skycrypt", [player, profile])
 
     @app_commands.command(name="overflow", description=COMMAND_INFO["overflow"]["description"])
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
-    async def overflow_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name")
+    async def overflow_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None):
         await self.run_from_discord(interaction, "overflow", [player, profile])
 
     async def hypixel_request(self, *args, **kwargs):
@@ -322,10 +342,13 @@ class GameCommands(commands.Cog):
         # remove line from description
         HELP_EMBED.description = "\n".join([line for line in HELP_EMBED.description.splitlines() if not line == HELP_DESCRIPTION_LINE])
 
-    async def get_info(self, username):
+    async def get_info(self, player):
+        """The UUID and username of a player, given either of them."""
+        # usernames have at most 16 characters
+        path = player if len(player) == 32 else f"name/{player}"
         if self.session is None:
             self.session = aiohttp.ClientSession()
-        async with self.session.get(f"https://api.minecraftservices.com/minecraft/profile/lookup/name/{username}") as resp:
+        async with self.session.get(f"https://api.minecraftservices.com/minecraft/profile/lookup/{path}") as resp:
             resp.raise_for_status()
             data = await resp.json()
             return data["id"], data["name"]
@@ -564,18 +587,12 @@ class GameCommands(commands.Cog):
 
         player_name = None
         if args:
-            first = args[0].lower()
-            is_first_short_flag = re.fullmatch(r"[mg]\d+(?:\.\d+)?%?", first) is not None
-            is_first_keyword = first in ("m", "g", "mayor", "global")
-            if not is_first_short_flag and not is_first_keyword:
+            if not _is_boost_arg(args[0]):
                 player_name = args.pop(0)
 
         profile_name = None
         if args:
-            second = args[0].lower()
-            is_second_short_flag = re.fullmatch(r"[mg]\d+(?:\.\d+)?%?", second) is not None
-            is_second_keyword = second in ("m", "g", "mayor", "global")
-            if not is_second_short_flag and not is_second_keyword:
+            if not _is_boost_arg(args[0]):
                 profile_name = args.pop(0)
 
         if player_name is None and name.startswith("@"):
