@@ -21,6 +21,7 @@ from discord_extensions.generic import HELP_EMBED
 
 from .slayer_calculators import calculate_slayer_level, get_next_slayer_level, get_kills_needed
 
+from .bestiary_calculators import BESTIARY_URL, calculate_bestiary_tier, parse_bestiary, split_mob_and_player
 from .classavg_calculator import calculate_classavg
 from .skill_calculators import calculate_fishing_level
 
@@ -98,6 +99,18 @@ COMMAND_INFO = {
         "description": "Get the fishing overflow XP of a player, or their level if below 50.",
         "usage": f"{PREFIX}overflow (player) [profile]",
     },
+    "bestiary": {
+        "description": "Get the bestiary kills and tier of a player for a mob.",
+        "usage": f"{PREFIX}bestiary <mob> [player]",
+    },
+    "be": {
+        "description": "Alias for bestiary.",
+        "usage": f"{PREFIX}be <mob> [player]",
+    },
+    "sckills": {
+        "description": "Get the total sea creature kills of a player.",
+        "usage": f"{PREFIX}sckills (player) [profile]",
+    },
 }
 
 class GameCommands(commands.Cog):
@@ -111,6 +124,9 @@ class GameCommands(commands.Cog):
             "nw": self.networth,
             "skycrypt": self.skycrypt,
             "overflow": self.overflow,
+            "bestiary": self.bestiary,
+            "be": self.bestiary,
+            "sckills": self.sckills,
         }
         cmd_list = list(GameCommandConfig.enabled_commands)
         if not GameCommandConfig.enabled_commands:
@@ -125,6 +141,8 @@ class GameCommands(commands.Cog):
             if command not in cmd_list:
                 print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Command '{command}' is disabled.")
         self.session = None
+        self.bestiary_families = None
+        self.bestiary_fetched_at = 0
         self.index = 0
         self.last_command = None
         HELP_EMBED.description += "\n" + HELP_DESCRIPTION_LINE
@@ -299,6 +317,16 @@ class GameCommands(commands.Cog):
     async def overflow_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
         await self.run_from_discord(interaction, "overflow", [player, profile])
 
+    @app_commands.command(name="bestiary", description=COMMAND_INFO["bestiary"]["description"])
+    @app_commands.describe(mob="Mob name, e.g. Sea Walker", username="Minecraft username, defaults to your name in this server")
+    async def bestiary_slash(self, interaction: discord.Interaction, mob: str, username: str = None):
+        await self.run_from_discord(interaction, "bestiary", [mob, username])
+
+    @app_commands.command(name="sckills", description=COMMAND_INFO["sckills"]["description"])
+    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
+    async def sckills_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+        await self.run_from_discord(interaction, "sckills", [player, profile])
+
     async def hypixel_request(self, *args, **kwargs):
         if "headers" not in kwargs:  
             kwargs["headers"] = {"API-Key": self.hypixel_api_key}
@@ -329,6 +357,47 @@ class GameCommands(commands.Cog):
             resp.raise_for_status()
             data = await resp.json()
             return data["id"], data["name"]
+
+    async def get_bestiary_families(self):
+        # new mobs are added with SkyBlock updates, so refresh once a day
+        if self.bestiary_families is None or time.time() - self.bestiary_fetched_at > 86400:
+            if self.session is None:
+                self.session = aiohttp.ClientSession()
+            try:
+                async with self.session.get(BESTIARY_URL) as resp:
+                    resp.raise_for_status()
+                    self.bestiary_families = parse_bestiary(await resp.json(content_type=None))
+            except Exception as e:
+                if self.bestiary_families is None:
+                    raise
+                print(f"{Color.MAGENTA}Game Commands{Color.RESET} > Failed to refresh the bestiary data: {e}")
+            self.bestiary_fetched_at = time.time()
+        return self.bestiary_families
+
+    async def get_member(self, player, profile, chat_msg):
+        """Returns (player name, profile name, member data), or None after telling the user what went wrong."""
+        try:
+            uuid, player = await self.get_info(player)
+        except aiohttp.ClientResponseError as e:
+            if e.status == 404:
+                return await chat_msg(f"{player} does not exist.")
+            raise
+        data = await self.hypixel_request(f"{self.hypixel_api_url}/skyblock/profiles?uuid={uuid}")
+        if not data.get("success"):
+            return await chat_msg(f"Failed to get {player}'s profile.")
+        profiles = data["profiles"]
+        if not profiles:
+            return await chat_msg(f"{player} has no profiles.")
+        if profile is None:
+            profile = next((p for p in profiles if p.get("selected")), profiles[0])
+        else:
+            profile = next((p for p in profiles if p["cute_name"].lower() == profile.lower()), None)
+            if profile is None:
+                return await chat_msg(f"Invalid profile: {', '.join([p['cute_name'] for p in profiles])}.")
+        member = profile["members"].get(uuid)
+        if member is None:
+            return await chat_msg(f"{player} is not in the profile.")
+        return player, profile["cute_name"], member
 
     # commands
     async def unknown_command(self, name, args, *, officer: bool = False, head: str = None):
@@ -440,6 +509,54 @@ class GameCommands(commands.Cog):
         await chat_msg(
             f"{player} ({profile['cute_name']}): Fishing {level}, {int(progress):,}/{needed:,} xp to next level."
         )
+
+    async def bestiary(self, name, args, *, officer: bool = False, head: str = None):
+        chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
+        words = " ".join(args).split()
+        if not words:
+            return await chat_msg(f"Usage: {COMMAND_INFO['bestiary']['usage']}")
+        families, player = split_mob_and_player(await self.get_bestiary_families(), words)
+        if not families:
+            return await chat_msg(f"Unknown mob: {' '.join(words)[:50]}.")
+        if len({f["name"] for f in families}) > 1:
+            names = list(dict.fromkeys(f["name"] for f in families))
+            more = ", ..." if len(names) > 8 else "."
+            return await chat_msg(f"Multiple mobs found: {', '.join(names[:8])}{more}")
+        if player is None:
+            player = name
+            if name.startswith("@"):
+                # guild members usually go by their Minecraft name in Discord
+                player = _discord_reply.get()["interaction"].user.display_name
+                if not re.fullmatch(r"\w{1,16}", player, re.ASCII):
+                    return await chat_msg("Your name in this server isn't a Minecraft name, please provide a username.")
+        result = await self.get_member(player, None, chat_msg)
+        if result is None:
+            return
+        player, profile, member = result
+        kills = member.get("bestiary", {}).get("kills")
+        if kills is None:
+            return await chat_msg(f"{player} ({profile}) has no bestiary data.")
+        texts = []
+        for family in families:
+            total, tier, needed = calculate_bestiary_tier(family, kills)
+            # a few mobs exist in two areas with the same name
+            area = f" ({family['area']})" if len(families) > 1 else ""
+            next_tier = "Max tier reached" if needed is None else f"Next tier in {needed:,} kills"
+            texts.append(f"{family['name']}{area} {tier}/{len(family['tiers'])} ({total:,} kills) - {next_tier}")
+        await chat_msg(f"{player} ({profile}): {' / '.join(texts)}")
+
+    async def sckills(self, name, args, *, officer: bool = False, head: str = None):
+        chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
+        if len(args) == 0 and name.startswith("@"):
+            return await chat_msg("Must provide player name for Discord commands.")
+        player = args.pop(0) if args else name
+        profile = args.pop(0) if args else None
+        result = await self.get_member(player, profile, chat_msg)
+        if result is None:
+            return
+        player, profile, member = result
+        kills = member.get("player_stats", {}).get("pets", {}).get("milestone", {}).get("sea_creatures_killed", 0)
+        await chat_msg(f"{player} ({profile}): {int(kills):,} sea creature kills.")
 
     async def networth(self, name, args, *, officer: bool = False, head: str = None):
         chat_msg = lambda msg: self.send_chat_message(name, msg, officer=officer, head=head)
