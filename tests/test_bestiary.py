@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -84,7 +85,7 @@ def run(monkeypatch):
         return FAMILIES
 
     async def get_info(username):
-        return "id", username
+        return "id", {"linked-uuid": "Linked"}.get(username, username)
 
     async def hypixel_request(url):
         return {"success": True, "profiles": [{"cute_name": "Apple", "selected": True, "members": {"id": member}}]}
@@ -92,17 +93,26 @@ def run(monkeypatch):
     async def send_chat_message(name, content, **kwargs):
         said.append(content)
 
+    async def reply_in_discord(embed):
+        said.append(embed.description)
+
     monkeypatch.setattr(cog, "get_bestiary_families", get_families)
     monkeypatch.setattr(cog, "get_info", get_info)
     monkeypatch.setattr(cog, "hypixel_request", hypixel_request)
     monkeypatch.setattr(cog, "send_chat_message", send_chat_message)
+    monkeypatch.setattr(cog, "reply_in_discord", reply_in_discord)
+    monkeypatch.setattr(game_commands, "get_linked_uuid", {1: "linked-uuid"}.get)
 
-    def run(message, name="Alex", display_name=None):
+    def run(message, discord_user=None):
         async def main():
-            interaction = SimpleNamespace(user=SimpleNamespace(display_name=display_name))
-            game_commands._discord_reply.set({"interaction": interaction} if display_name else None)
             cog.last_command = None
-            await cog.process_command(name, message)
+            if discord_user is None:
+                return await cog.process_command("Alex", message)
+            interaction = SimpleNamespace(
+                user=MagicMock(id=discord_user), channel_id=1, response=AsyncMock(), edit_original_response=AsyncMock()
+            )
+            command, *words = message.split()
+            await cog.run_from_discord(interaction, command, words)
         asyncio.run(main())
         return said.pop()
 
@@ -116,17 +126,20 @@ def test_bestiary_command(run):
         "Alex (Apple): Enderman (Hub) 3/3 (60 kills) - Max tier reached"
         " / Enderman (The End) 0/4 (0 kills) - Next tier in 10 kills"
     )
-    assert run("be") == "Usage: !bestiary <mob> [player]"
+    assert run("be") == "Usage: !bestiary <mob> (player)"
     assert run("be herobrine") == "Unknown mob: herobrine."
     assert run("be zomb") == "Multiple mobs found: Zombie, Zombie Villager."
 
 
-def test_bestiary_from_discord_defaults_to_the_display_name(run):
-    assert run("be zombie", name="@alex", display_name="AlexMC").startswith("AlexMC (Apple)")
-    assert "provide a username" in run("be zombie", name="@alex", display_name="Alex | Guild")
+def test_bestiary_from_discord_uses_the_linked_account(run):
+    assert run("bestiary zombie", discord_user=1).startswith("Linked (Apple): Zombie")
+    assert run("bestiary zombie Steve", discord_user=1).startswith("Steve (Apple): Zombie")
+    assert run("bestiary", discord_user=1).startswith("Usage:")
+    assert "isn't linked" in run("bestiary zombie", discord_user=2)
+    assert run("bestiary zombie Steve", discord_user=2).startswith("Steve (Apple): Zombie")
 
 
 def test_sckills_command(run):
     assert run("sckills") == "Alex (Apple): 12,345 sea creature kills."
     assert run("sckills Steve") == "Steve (Apple): 12,345 sea creature kills."
-    assert run("sckills", name="@alex", display_name="AlexMC") == "Must provide player name for Discord commands."
+    assert run("sckills", discord_user=1) == "Linked (Apple): 12,345 sea creature kills."

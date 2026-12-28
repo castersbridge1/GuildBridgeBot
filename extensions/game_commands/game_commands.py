@@ -43,6 +43,13 @@ _discord_reply: contextvars.ContextVar[dict | None] = contextvars.ContextVar("ga
 HELP_FIELD_NAME = "Game Commands"
 HELP_DESCRIPTION_LINE = "``( )`` = Optional in-game, and in Discord if you linked your account"
 
+def _not_linked_embed() -> discord.Embed:
+    return discord.Embed(
+        description=f"Your Minecraft account isn't linked. Use {LINK_COMMAND_MENTION} to link it, "
+                    "or specify a username.",
+        color=discord.Color.red(),
+    )
+
 def _is_boost_arg(arg: str) -> bool:
     """Whether a ca50 argument is an XP boost like "m5" or "global" instead of a player or profile."""
     arg = arg.lower()
@@ -103,11 +110,11 @@ COMMAND_INFO = {
     },
     "bestiary": {
         "description": "Get the bestiary kills and tier of a player for a mob.",
-        "usage": f"{PREFIX}bestiary <mob> [player]",
+        "usage": f"{PREFIX}bestiary <mob> (player)",
     },
     "be": {
         "description": "Alias for bestiary.",
-        "usage": f"{PREFIX}be <mob> [player]",
+        "usage": f"{PREFIX}be <mob> (player)",
     },
     "sckills": {
         "description": "Get the total sea creature kills of a player.",
@@ -253,6 +260,8 @@ class GameCommands(commands.Cog):
     async def run_from_discord(self, interaction: discord.Interaction, command: str, args: list):
         # the player comes first: slash commands pass None if it was left out, "!" commands just have no word for it
         no_player = not args or args[0] is None or (command == "ca50" and _is_boost_arg(args[0]))
+        if command == "bestiary":
+            no_player = False  # the mob comes first here, the command looks up the linked account itself
         args = [str(arg) for arg in args if arg is not None and str(arg) != ""]
         if command not in self.commands:
             return await interaction.response.send_message(f"The `{command}` command is disabled.", ephemeral=True)
@@ -264,14 +273,7 @@ class GameCommands(commands.Cog):
         if no_player:
             uuid = get_linked_uuid(interaction.user.id)
             if uuid is None:
-                return await interaction.response.send_message(
-                    embed=discord.Embed(
-                        description=f"Your Minecraft account isn't linked. Use {LINK_COMMAND_MENTION} to link it, "
-                                    "or specify a username.",
-                        color=discord.Color.red(),
-                    ),
-                    ephemeral=True,
-                )
+                return await interaction.response.send_message(embed=_not_linked_embed(), ephemeral=True)
             args.insert(0, uuid)
         officer = interaction.channel_id == DiscordConfig.officerChannel
         await interaction.response.defer(thinking=True)
@@ -334,13 +336,13 @@ class GameCommands(commands.Cog):
         await self.run_from_discord(interaction, "overflow", [player, profile])
 
     @app_commands.command(name="bestiary", description=COMMAND_INFO["bestiary"]["description"])
-    @app_commands.describe(mob="Mob name, e.g. Sea Walker", username="Minecraft username, defaults to your name in this server")
+    @app_commands.describe(mob="Mob name, e.g. Sea Walker", username="Minecraft username, defaults to your linked account")
     async def bestiary_slash(self, interaction: discord.Interaction, mob: str, username: str = None):
         await self.run_from_discord(interaction, "bestiary", [mob, username])
 
     @app_commands.command(name="sckills", description=COMMAND_INFO["sckills"]["description"])
-    @app_commands.describe(player="Minecraft username", profile="SkyBlock profile name")
-    async def sckills_slash(self, interaction: discord.Interaction, player: str, profile: str = None):
+    @app_commands.describe(player="Minecraft username, defaults to your linked account", profile="SkyBlock profile name")
+    async def sckills_slash(self, interaction: discord.Interaction, player: str = None, profile: str = None):
         await self.run_from_discord(interaction, "sckills", [player, profile])
 
     async def hypixel_request(self, *args, **kwargs):
@@ -544,10 +546,9 @@ class GameCommands(commands.Cog):
         if player is None:
             player = name
             if name.startswith("@"):
-                # guild members usually go by their Minecraft name in Discord
-                player = _discord_reply.get()["interaction"].user.display_name
-                if not re.fullmatch(r"\w{1,16}", player, re.ASCII):
-                    return await chat_msg("Your name in this server isn't a Minecraft name, please provide a username.")
+                player = get_linked_uuid(_discord_reply.get()["interaction"].user.id)
+                if player is None:
+                    return await self.reply_in_discord(embed=_not_linked_embed())
         result = await self.get_member(player, None, chat_msg)
         if result is None:
             return

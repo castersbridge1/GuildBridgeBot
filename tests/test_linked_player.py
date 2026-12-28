@@ -46,7 +46,8 @@ def test_missing_links_file_means_not_linked(tmp_path):
 
 def test_player_is_optional_in_every_game_command(cog):
     for command in cog.get_app_commands():
-        assert not command.parameters[0].required, command.name
+        player = next(p for p in command.parameters if p.name in ("player", "username"))
+        assert not player.required, command.name
 
 
 def test_linked_account_is_used_without_username(cog):
