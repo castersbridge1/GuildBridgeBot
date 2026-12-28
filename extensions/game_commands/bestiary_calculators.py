@@ -3,6 +3,9 @@ import re
 # mob ids per bestiary family, kill caps and tiers, kept up to date by the NEU repo
 BESTIARY_URL = "https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/constants/bestiary.json"
 
+# mobs Hypixel renamed that still have their old name in the NEU repo
+RENAMED_MOBS = {"Guardian Defender": "Hub Guardian", "Deep Sea Protector": "Outpost Protector"}
+
 
 def _normalize(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
@@ -17,8 +20,9 @@ def parse_bestiary(data: dict) -> list[dict]:
             brackets = data["brackets"]
             if "bracketType" in mob:
                 brackets = data["bracketSets"][mob["bracketType"]]
+            name = re.sub("§.", "", mob["name"])
             families.append({
-                "name": re.sub("§.", "", mob["name"]),
+                "name": RENAMED_MOBS.get(name, name),
                 "area": re.sub("§.", "", area["name"]),
                 "ids": mob["mobs"],
                 "tiers": [kills for kills in brackets[str(mob["bracket"])] if kills <= mob["cap"]],

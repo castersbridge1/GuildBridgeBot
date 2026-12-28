@@ -28,6 +28,7 @@ DATA = {
     ]},
     "fishing": {"name": "Fishing", "icon": {}, "hasSubcategories": True, "lava": {"name": "Lava", "icon": {}, "mobs": [
         {"name": "§cLord Jawbus", "cap": 3, "mobs": ["lord_jawbus_600"], "bracket": 2},
+        {"name": "§aGuardian Defender", "cap": 3, "mobs": ["guardian_defender_45"], "bracket": 2},
     ]}},
 }
 FAMILIES = parse_bestiary(DATA)
@@ -42,6 +43,10 @@ def test_parse_reads_subcategories_caps_and_bracket_types():
     assert tiers["Lord Jawbus"] == [1, 2, 3]
     assert tiers["Zombie"] == [10, 20, 50]
     assert tiers["Cod"] == [1, 5, 10]
+
+
+def test_renamed_mob_is_found_by_its_current_name():
+    assert find_families(FAMILIES, "hub guardian")[0]["ids"] == ["guardian_defender_45"]
 
 
 def test_exact_name_wins_over_partial_matches():
