@@ -57,15 +57,11 @@ def _fmt_coins(value: float) -> str:
         return f"{value / 1_000:,.2f}K"
     return f"{value:,.0f}"
 
-_networth_lib = None
-
 def _calculate_networth(member: dict, bank: float) -> tuple[float, bool]:
     """Calculates networth with the SkyHelper-Networth npm package. Blocking, run in a thread."""
-    global _networth_lib
-    if _networth_lib is None:
-        from javascript import require
-        _networth_lib = require("skyhelper-networth", "2.12.1")  # installed on first use
-    lib = _networth_lib
+    from javascript import require
+    # installed on first use. Don't keep this around: Node.js is restarted when the bot reconnects
+    lib = require("skyhelper-networth", "2.12.1")
     # fetch prices ourselves, the library passes these arguments in the wrong order internally
     prices = lib.getPrices(True, 300_000, 3, timeout=30)
     calculator = lib.ProfileNetworthCalculator(member, None, bank)
