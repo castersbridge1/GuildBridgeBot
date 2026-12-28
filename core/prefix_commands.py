@@ -8,7 +8,8 @@ from discord import app_commands
 # replies that would be ephemeral for a slash command are deleted after this many seconds
 EPHEMERAL_DELETE_AFTER = 10
 
-OLD_COMMAND_ALIASES = {"i": "invite", "r": "relog", "o": "override", "over": "override", "nw": "networth"}
+OLD_COMMAND_ALIASES = {"i": "invite", "r": "relog", "o": "override", "over": "override", "nw": "networth",
+                       "be": "bestiary"}
 
 
 class _Namespace:
